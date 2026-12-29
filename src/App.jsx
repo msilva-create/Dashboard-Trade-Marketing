@@ -5176,13 +5176,12 @@ function ResumenMensual({ usuario }) {
 // SCRUM DE PROYECTOS: sprints de 2 semanas y tablero por estado
 // ═══════════════════════════════════════════════════════
 const SPRINT_DIAS = 14
-function primerLunesDelAnio(anio) { const d = new Date(anio,0,1); while(d.getDay()!==1) d.setDate(d.getDate()+1); return d }
+const INICIO_SPRINTS = new Date(2026,11,28)   // Sprint 1 arranca el lunes 28 de diciembre de 2026
 function sprintDeFecha(fecha) {
   const f = new Date(fecha); f.setHours(0,0,0,0)
-  let anio = f.getFullYear()
-  let base = primerLunesDelAnio(anio)
-  if(f < base) { anio -= 1; base = primerLunesDelAnio(anio) }
-  const n = Math.floor((f-base)/86400000/SPRINT_DIAS)
+  const base = INICIO_SPRINTS
+  const anio = 2027
+  const n = Math.floor(Math.round((f-base)/86400000)/SPRINT_DIAS)
   const ini = new Date(base); ini.setDate(ini.getDate()+n*SPRINT_DIAS)
   const fin = new Date(ini); fin.setDate(fin.getDate()+SPRINT_DIAS-1)
   return { anio, numero:n+1, ini, fin, clave:`${anio}-${n+1}` }
@@ -5286,7 +5285,7 @@ function ScrumProyectos({ proyectos, editables, personaActual, esLider, onEstado
           <button onClick={()=>setSprint(actual)} style={{...btnNav,fontSize:12}}>Sprint actual</button>
           <button onClick={()=>setSprint(sp=>moverSprint(sp,1))} style={btnNav}>›</button>
           <div style={{marginLeft:8}}>
-            <div style={{fontSize:20,fontWeight:800}}>🏃 Sprint {sprint.numero} · {sprint.anio} {esActual&&<span style={{fontSize:11,background:'#f37021',borderRadius:999,padding:'2px 9px',marginLeft:6,verticalAlign:'middle'}}>EN CURSO</span>}</div>
+            <div style={{fontSize:20,fontWeight:800}}>🏃 {sprint.numero>0?`Sprint ${sprint.numero}`:'Antes de 2027'} {esActual&&<span style={{fontSize:11,background:'#f37021',borderRadius:999,padding:'2px 9px',marginLeft:6,verticalAlign:'middle'}}>EN CURSO</span>}</div>
             <div style={{fontSize:12,opacity:.8,marginTop:2}}>{fmt(sprint.ini)} – {fmt(sprint.fin)} · 2 semanas{esActual?` · quedan ${diasRestantes} ${diasRestantes===1?'día':'días'}`:''}</div>
           </div>
           <div style={{marginLeft:'auto',display:'flex',gap:18,alignItems:'center'}}>
@@ -5297,12 +5296,11 @@ function ScrumProyectos({ proyectos, editables, personaActual, esLider, onEstado
         </div>
         <div>
           <div style={{display:'flex',justifyContent:'space-between',fontSize:11.5,marginBottom:5,opacity:.9}}>
-            <span>Avance del sprint: <strong>{pct}%</strong>{esActual?` · tiempo transcurrido ${pctTiempo}%`:''}</span>
+            <span>Avance del sprint: <strong>{pct}%</strong>{esActual?` · van ${SPRINT_DIAS-diasRestantes} de ${SPRINT_DIAS} días`:''}</span>
             {ritmo&&total>0&&<span style={{fontWeight:800,color:'#fff',background:ritmo.c,borderRadius:999,padding:'1px 10px'}}>{ritmo.t}</span>}
           </div>
           <div style={{position:'relative',height:10,background:'rgba(255,255,255,.18)',borderRadius:999,overflow:'hidden'}}>
             <div style={{width:pct+'%',height:'100%',background:'#f37021',borderRadius:999}}/>
-            {esActual&&<div style={{position:'absolute',top:0,bottom:0,left:pctTiempo+'%',width:2,background:'#fff'}}/>}
           </div>
         </div>
       </div>
@@ -8371,19 +8369,7 @@ export default function App() {
         clearTimeout(loadTimeout)
         setSheetsLoading(false)
         if(sheetData) {
-          // Salvaguarda: si Sheets devuelve presupuestos vacío pero localmente
-          // ya teníamos datos, conservar los locales (evita pérdida por
-          // desajuste de nombres de columna en el backend de Sheets)
-          const localActual = loadUser(uidCarga)
-          if((!sheetData.presupuestos || sheetData.presupuestos.length===0) && localActual.presupuestos?.length>0) {
-            sheetData.presupuestos = localActual.presupuestos
-          }
-          if((!sheetData.proyectos || sheetData.proyectos.length===0) && localActual.proyectos?.length>0) {
-            sheetData.proyectos = localActual.proyectos
-          }
-          if((!sheetData.tareasAsignadas || sheetData.tareasAsignadas.length===0) && localActual.tareasAsignadas?.length>0) {
-            sheetData.tareasAsignadas = localActual.tareasAsignadas
-          }
+          // Google Sheets es la única fuente de verdad: lo que no está en Sheets no se muestra.
           setData(sheetData)
           _currentUserKey = getStorageKey(uidCarga)
           localStorage.setItem(_currentUserKey, JSON.stringify(sheetData))
