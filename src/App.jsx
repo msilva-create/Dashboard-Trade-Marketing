@@ -429,7 +429,8 @@ async function guardarEnSheets(uid, tipo, items) {
   }
 }
 
-const ANIO_ACTUAL = String(new Date().getFullYear())
+// Año de trabajo de la plataforma (desde el arranque 2027)
+const ANIO_ACTUAL = String(Math.max(2027, new Date().getFullYear()))
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
 const TIPOS_PLAN = ['Prolub respalda','Sell out Prolub respalda','Apoyo directo','Activación','Otro']
 const CONCEPTOS = ['Apoyo a la nomina','CVC','Producto/promocion','Evento','Material POP','Digital','Transporte','Otro']
@@ -662,7 +663,7 @@ function Dashboard({ data }) {
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <select value={filtroAnio} onChange={e=>setFiltroAnio(e.target.value)} style={{width:110}}>
           <option value="">Todos los años</option>
-          {anios.map(a=><option key={a}>{a}</option>)}
+          {[...new Set([Number(ANIO_ACTUAL),...anios.map(Number)])].filter(Boolean).sort().map(a=><option key={a}>{a}</option>)}
         </select>
 
         <select value={filtroMes} onChange={e=>setFiltroMes(e.target.value)} style={{width:150}}>
@@ -1014,7 +1015,7 @@ function Inversiones({ data, setData }) {
           <input value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Buscar..." style={{paddingLeft:32,width:190,fontSize:13}}/>
         </div>
         <select value={filtroAnio} onChange={e=>setFiltroAnio(e.target.value)} style={{width:95}}>
-          <option value="">Año</option>{anios.map(a=><option key={a}>{a}</option>)}
+          <option value="">Año</option>{[...new Set([Number(ANIO_ACTUAL),...anios.map(Number)])].filter(Boolean).sort().map(a=><option key={a}>{a}</option>)}
         </select>
         <select value={filtroMes} onChange={e=>setFiltroMes(e.target.value)} style={{width:130}}>
           <option value="">Todos los meses</option>{MESES.map(m=><option key={m}>{m}</option>)}
@@ -1195,7 +1196,7 @@ function Presupuesto({ data, setData, onIrDetalle }) {
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
         <select value={filtroAnio} onChange={e=>setFiltroAnio(e.target.value)} style={{width:110}}>
           <option value="">Año</option>
-          {anios.map(a=><option key={a}>{a}</option>)}
+          {[...new Set([Number(ANIO_ACTUAL),...anios.map(Number)])].filter(Boolean).sort().map(a=><option key={a}>{a}</option>)}
         </select>
 
         <select value={filtroMes} onChange={e=>setFiltroMes(e.target.value)} style={{width:150}}>
@@ -1520,7 +1521,7 @@ function DetalleGastos({ data, setData, mesInicial='', onVolver }) {
 
         <select value={filtroAnio} onChange={e=>setFiltroAnio(e.target.value)} style={{width:100}}>
           <option value="">Año</option>
-          {anios.map(a=><option key={a}>{a}</option>)}
+          {[...new Set([Number(ANIO_ACTUAL),...anios.map(Number)])].filter(Boolean).sort().map(a=><option key={a}>{a}</option>)}
         </select>
 
         <select value={filtroMes} onChange={e=>setFiltroMes(e.target.value)} style={{width:145}}>
@@ -1724,7 +1725,7 @@ function Ventas({ data, setData }) {
           <input value={busqueda} onChange={e=>setBusqueda(e.target.value)} placeholder="Buscar distribuidor..." style={{paddingLeft:30,width:200,fontSize:13}}/>
         </div>
         <select value={filtroAnio} onChange={e=>setFiltroAnio(e.target.value)} style={{width:100}}>
-          <option value="">Año</option>{anios.map(a=><option key={a}>{a}</option>)}
+          <option value="">Año</option>{[...new Set([Number(ANIO_ACTUAL),...anios.map(Number)])].filter(Boolean).sort().map(a=><option key={a}>{a}</option>)}
         </select>
         <select value={filtroMes} onChange={e=>setFiltroMes(e.target.value)} style={{width:140}}>
           <option value="">Todos los meses</option>{MESES.map(m=><option key={m}>{m}</option>)}
@@ -1997,7 +1998,7 @@ function Planes({ data, setData }) {
     <div style={{display:'flex',flexDirection:'column',gap:18}}>
       <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}>
         <select value={filtroAnio} onChange={e=>setFiltroAnio(e.target.value)} style={{width:110}}>
-          <option value="">Año</option>{anios.map(a=><option key={a}>{a}</option>)}
+          <option value="">Año</option>{[...new Set([Number(ANIO_ACTUAL),...anios.map(Number)])].filter(Boolean).sort().map(a=><option key={a}>{a}</option>)}
         </select>
         <select value={filtroQ} onChange={e=>setFiltroQ(e.target.value)} style={{width:120}}>
           <option value="">Todos los Q</option>{QUARTERS.map(q=><option key={q}>{q}</option>)}
@@ -2837,12 +2838,12 @@ function Asistente({ data, setData, onClose }) {
         return '✅ Pendiente creado: **'+nuevo.tarea+'** para '+nuevo.distribuidor
       }
       if(obj.tipo==='crear_inversion'){
-        const nueva={id:Date.now(),fecha:obj.fecha||new Date().toISOString().slice(0,10),anio:Number(obj.anio||new Date().getFullYear()),mes:normMes(obj.mes||''),distribuidor:obj.distribuidor||'',tipoPlan:obj.tipoPlan||'',concepto:obj.concepto||'',inversion:Number(obj.inversion||0),galonesPlan:obj.galonesPlan||'',notas:obj.notas||''}
+        const nueva={id:Date.now(),fecha:obj.fecha||new Date().toISOString().slice(0,10),anio:Number(obj.anio||Number(ANIO_ACTUAL)),mes:normMes(obj.mes||''),distribuidor:obj.distribuidor||'',tipoPlan:obj.tipoPlan||'',concepto:obj.concepto||'',inversion:Number(obj.inversion||0),galonesPlan:obj.galonesPlan||'',notas:obj.notas||''}
         const nd={...currentData,inversiones:[...currentData.inversiones,nueva]}; setData(nd); save(nd)
         return '✅ Inversión registrada: '+nueva.distribuidor+' — '+cop(nueva.inversion)
       }
       if(obj.tipo==='crear_presupuesto'){
-        const nuevo={id:Date.now(),anio:Number(obj.anio||new Date().getFullYear()),mes:normMes(obj.mes||''),monto:Number(obj.monto||0)}
+        const nuevo={id:Date.now(),anio:Number(obj.anio||Number(ANIO_ACTUAL)),mes:normMes(obj.mes||''),monto:Number(obj.monto||0)}
         const nd={...currentData,presupuestos:[...currentData.presupuestos,nuevo]}; setData(nd); save(nd)
         return '✅ Presupuesto creado: '+nuevo.mes+' '+nuevo.anio+' — '+cop(nuevo.monto)
       }
@@ -5104,8 +5105,8 @@ function textoResumenMes(r, titulo) {
 function ResumenMensual({ usuario }) {
   const verTodo = usuario?.rol==='lider' || usuario?.rol==='mercadeo'
   const hoy = new Date()
-  const [mes, setMes] = useState(MESES[hoy.getMonth()])
-  const [anio, setAnio] = useState(hoy.getFullYear())
+  const [mes, setMes] = useState(hoy.getFullYear()<Number(ANIO_ACTUAL)?'Enero':MESES[hoy.getMonth()])
+  const [anio, setAnio] = useState(Number(ANIO_ACTUAL))
   const [datos, setDatos] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [copiado, setCopiado] = useState(false)
@@ -5146,7 +5147,7 @@ function ResumenMensual({ usuario }) {
       </div>
       <div style={{...S.card,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',padding:14}}>
         <select value={mes} onChange={e=>setMes(e.target.value)} style={{width:'auto'}}>{MESES.map(m=><option key={m}>{m}</option>)}</select>
-        <select value={anio} onChange={e=>setAnio(Number(e.target.value))} style={{width:'auto'}}>{[hoy.getFullYear()-1,hoy.getFullYear(),hoy.getFullYear()+1].map(a=><option key={a} value={a}>{a}</option>)}</select>
+        <select value={anio} onChange={e=>setAnio(Number(e.target.value))} style={{width:'auto'}}>{[Number(ANIO_ACTUAL)-1,Number(ANIO_ACTUAL),Number(ANIO_ACTUAL)+1].map(a=><option key={a} value={a}>{a}</option>)}</select>
         <button onClick={cargar} style={S.btn('var(--bg3)','var(--text2)')}>{cargando?'Cargando…':'↻ Actualizar datos'}</button>
         <div style={{marginLeft:'auto',display:'flex',gap:8,flexWrap:'wrap'}}>
           <button disabled={!r} onClick={copiarTexto} style={S.btn('var(--bg3)','var(--text2)')}>{copiado?'✓ Copiado':'📋 Copiar en texto'}</button>
