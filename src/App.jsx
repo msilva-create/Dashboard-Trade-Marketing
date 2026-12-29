@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect } from 'react'
-import { LayoutDashboard, TrendingUp, DollarSign, ListTodo, PlusCircle, Trash2, Edit2, X, Download, BarChart2, Bell, ShoppingCart, BookOpen, Check, MessageCircle, Bot, Send, Search, Users, CalendarDays } from 'lucide-react'
+import { useState, useRef, useEffect, useMemo, Fragment } from 'react'
+import { LayoutDashboard, TrendingUp, DollarSign, ListTodo, PlusCircle, Trash2, Edit2, X, Download, BarChart2, Bell, ShoppingCart, BookOpen, Check, MessageCircle, Bot, Send, Search, Users, CalendarDays, Megaphone, FileText } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
 import * as XLSX from 'xlsx'
 
@@ -146,8 +146,8 @@ const CAMPOS_MAP = {
     tiempoMinutos:'tiempoMinutos',
     comentarios:'comentarios'
   },
-  proyectos:    { id:'id', nombre:'nombre', descripcion:'descripcion', responsable:'responsable', areas:'areas', fechaEntrega:'fechaEntrega', estado:'estado', prioridad:'prioridad', creadoPor:'creadoPor', subtareas:'subtareas', fechaCreacion:'fechaCreacion', fechaFinalizacion:'fechaFinalizacion', tiempoTotalMinutos:'tiempoTotalMinutos', totalSubtareas:'totalSubtareas', correoFinalEnviado:'correoFinalEnviado' },
-  subtareasProyectos: { id:'id', proyecto:'proyecto', nombre:'nombre', descripcion:'descripcion', responsable:'responsable', fechaEntrega:'fechaEntrega', estado:'estado', prioridad:'prioridad', areas:'areas', creadoPor:'creadoPor', fechaCreacion:'fechaCreacion', fechaFinalizacion:'fechaFinalizacion', tiempoValor:'tiempoValor', tiempoUnidad:'tiempoUnidad', tiempoMinutos:'tiempoMinutos', comentarios:'comentarios' },
+  proyectos:    { id:'id', nombre:'nombre', descripcion:'descripcion', responsable:'responsable', areas:'areas', fechaEntrega:'fechaEntrega', fechaInicio:'fechaInicio', estado:'estado', prioridad:'prioridad', creadoPor:'creadoPor', subtareas:'subtareas', fechaCreacion:'fechaCreacion', fechaFinalizacion:'fechaFinalizacion', tiempoTotalMinutos:'tiempoTotalMinutos', totalSubtareas:'totalSubtareas', correoFinalEnviado:'correoFinalEnviado' },
+  subtareasProyectos: { id:'id', proyecto:'proyecto', nombre:'nombre', descripcion:'descripcion', responsable:'responsable', fechaEntrega:'fechaEntrega', fechaInicio:'fechaInicio', estado:'estado', prioridad:'prioridad', areas:'areas', creadoPor:'creadoPor', fechaCreacion:'fechaCreacion', fechaFinalizacion:'fechaFinalizacion', tiempoValor:'tiempoValor', tiempoUnidad:'tiempoUnidad', tiempoMinutos:'tiempoMinutos', comentarios:'comentarios' },
 }
 
 // ── FECHAS ── "2026-11-18T05:00:00.000Z" → "2026-11-18" (hora de Colombia)
@@ -226,7 +226,7 @@ function fromSheetRow(tipo, row) {
     if(val === undefined && appKey === 'anio') {
       val = row['año'] ?? row['Año'] ?? row['ANO'] ?? row['ano'] ?? row['year'] ?? rowCI['año'] ?? rowCI['ano']
     }
-    if(val === undefined || val === '') val = appKey === 'anio' ? 2026 : ''
+    if(val === undefined || val === '') val = appKey === 'anio' ? Number(ANIO_ACTUAL) : ''
     // Normalizar mes: "MAYO" / "mayo" → "Mayo"
     if(appKey === 'mes' && typeof val === 'string' && val.trim()) {
       val = normMes(val)
@@ -273,6 +273,25 @@ function fromSheetRow(tipo, row) {
   return obj
 }
 
+// Cuando el Apps Script reinicia los datos (año nuevo), cambia la "época".
+// Cada navegador borra su copia local vieja para que no reaparezcan datos borrados.
+function revisarEpocaDatos(epoca) {
+  if(!epoca) return false
+  try {
+    if(localStorage.getItem('proli_epoca') === String(epoca)) return false
+    const borrar = []
+    for(let i=0;i<localStorage.length;i++){
+      const k = localStorage.key(i)
+      if(k && (k.startsWith('tracker_v3_') || k.startsWith('proli_notif_leidas_'))) borrar.push(k)
+    }
+    borrar.forEach(k=>localStorage.removeItem(k))
+    const habiaEpoca = localStorage.getItem('proli_epoca') !== null || borrar.length>0
+    localStorage.setItem('proli_epoca', String(epoca))
+    if(habiaEpoca) { window.__proliReiniciando = true; setTimeout(()=>window.location.reload(), 50); return true }
+    return false
+  } catch { return false }
+}
+
 async function cargarDesdeSheets(uid) {
   const cfg = SHEETS_CONFIG[uid]
   if(!cfg?.enabled) return null
@@ -283,6 +302,7 @@ async function cargarDesdeSheets(uid) {
     const res = await fetch(readUrl)
     const json = await res.json()
     if(!json.ok) return null
+    if(revisarEpocaDatos(json.epoca)) return null
     const d = json.data
     return {
       inversiones:      (d.inversiones      ||[]).map(r=>fromSheetRow('inversiones',r)),
@@ -409,6 +429,7 @@ async function guardarEnSheets(uid, tipo, items) {
   }
 }
 
+const ANIO_ACTUAL = String(new Date().getFullYear())
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
 const TIPOS_PLAN = ['Prolub respalda','Sell out Prolub respalda','Apoyo directo','Activación','Otro']
 const CONCEPTOS = ['Apoyo a la nomina','CVC','Producto/promocion','Evento','Material POP','Digital','Transporte','Otro']
@@ -420,47 +441,15 @@ const COLORES = ['#6c63ff','#3dd68c','#ff9f43','#ff5f5f','#06b6d4','#a78bfa','#f
 
 function load() {
   try { const d = localStorage.getItem(_currentUserKey); if (d) return JSON.parse(d) } catch {}
+  // Arranca vacío (sin datos de ejemplo)
   return {
-    inversiones: [
-      { id:1, fecha:'2026-01-01', anio:2026, mes:'Enero', distribuidor:'CVS- SERVITECAS S.A.S', tipoPlan:'Prolub respalda', concepto:'Apoyo a la nomina', inversion:1109900, galonesPlan:'', notas:'' },
-      { id:2, fecha:'2026-01-01', anio:2026, mes:'Enero', distribuidor:'CVS- SERVITECAS S.A.S', tipoPlan:'Apoyo directo', concepto:'CVC', inversion:1004494, galonesPlan:'', notas:'' },
-      { id:3, fecha:'2026-01-01', anio:2026, mes:'Enero', distribuidor:'GRUPO MOTOR S.A.S.', tipoPlan:'Prolub respalda', concepto:'Apoyo a la nomina', inversion:1109900, galonesPlan:'', notas:'' },
-      { id:4, fecha:'2026-01-01', anio:2026, mes:'Enero', distribuidor:'LUBRICAFE S.A.S.', tipoPlan:'Prolub respalda', concepto:'Apoyo a la nomina', inversion:1664850, galonesPlan:'', notas:'' },
-      { id:5, fecha:'2026-01-01', anio:2026, mes:'Enero', distribuidor:'LUBRICAFE S.A.S.', tipoPlan:'Sell out Prolub respalda', concepto:'Producto/promocion', inversion:1364213, galonesPlan:330, notas:'' },
-      { id:6, fecha:'2026-01-01', anio:2026, mes:'Enero', distribuidor:'MAQUINAGRO S.A.S', tipoPlan:'Prolub respalda', concepto:'Apoyo a la nomina', inversion:2774750, galonesPlan:'', notas:'' },
-      { id:7, fecha:'2026-02-05', anio:2026, mes:'Febrero', distribuidor:'CVS- SERVITECAS S.A.S', tipoPlan:'Prolub respalda', concepto:'Apoyo a la nomina', inversion:950000, galonesPlan:'', notas:'' },
-      { id:8, fecha:'2026-02-05', anio:2026, mes:'Febrero', distribuidor:'MAQUINAGRO S.A.S', tipoPlan:'Sell out Prolub respalda', concepto:'Producto/promocion', inversion:1200000, galonesPlan:200, notas:'' },
-    ],
-    presupuestos: [
-      { id:1, anio:2026, mes:'Enero', monto:12000000 },
-      { id:2, anio:2026, mes:'Febrero', monto:11500000 },
-      { id:3, anio:2026, mes:'Marzo', monto:13000000 },
-    ],
-    ventas: [
-      { id:1, anio:2026, mes:'Enero', distribuidor:'CVS- SERVITECAS S.A.S', galones:450, ventaNeta:8500000 },
-      { id:2, anio:2026, mes:'Enero', distribuidor:'GRUPO MOTOR S.A.S.', galones:320, ventaNeta:6200000 },
-      { id:3, anio:2026, mes:'Enero', distribuidor:'LUBRICAFE S.A.S.', galones:610, ventaNeta:11800000 },
-      { id:4, anio:2026, mes:'Enero', distribuidor:'MAQUINAGRO S.A.S', galones:780, ventaNeta:15200000 },
-      { id:5, anio:2026, mes:'Febrero', distribuidor:'CVS- SERVITECAS S.A.S', galones:480, ventaNeta:9100000 },
-      { id:6, anio:2026, mes:'Febrero', distribuidor:'MAQUINAGRO S.A.S', galones:820, ventaNeta:16000000 },
-    ],
-    planes: [
-      { id:1, distribuidor:'CVS- SERVITECAS S.A.S', anio:2026, quarter:'Q1', estado:'Activo', tiposPlan:['Prolub respalda'], metaGalones:1500, metaVenta:28000000, condiciones:'Apoyo nomina mensual $1.1M condicionado a compra mínima 400 galones/mes', acuerdos:'Descuento adicional 2% por volumen trimestral', notas:'Cliente prioritario', historial:[] },
-      { id:2, distribuidor:'LUBRICAFE S.A.S.', anio:2026, quarter:'Q1', estado:'Activo', tiposPlan:['Prolub respalda','Sell out Prolub respalda'], metaGalones:1800, metaVenta:35000000, condiciones:'Nomina + sell out en producto. Meta 600 galones/mes', acuerdos:'Bonificación en producto al 110% de meta', notas:'Potencial para Q2', historial:[] },
-      { id:3, distribuidor:'MAQUINAGRO S.A.S', anio:2026, quarter:'Q2', estado:'En negociación', tiposPlan:['Prolub respalda'], metaGalones:2400, metaVenta:48000000, condiciones:'En revisión — propuesta enviada el 15 de abril', acuerdos:'Pendiente aprobación gerencia', notas:'Solicitan incremento de apoyo vs Q1', historial:[] },
-    ],
-    gastosPresupuesto: [],
-    tareasAsignadas: [],
-    misTareas: [],
-    proyectos: [],
-    subtareasProyectos: [],
-    pendientes: [
-      { id:1, distribuidor:'CVS- SERVITECAS S.A.S', tarea:'Revisar cumplimiento meta Q1', categoria:'Seguimiento', fechaLimite:'2026-03-31', prioridad:'Alta', estado:'Pendiente', responsable:'', notas:'' },
-      { id:2, distribuidor:'MAQUINAGRO S.A.S', tarea:'Cerrar negociación plan Q2', categoria:'Negociación', fechaLimite:'2026-04-15', prioridad:'Alta', estado:'En curso', responsable:'', notas:'' },
-    ],
+    inversiones: [], presupuestos: [], ventas: [], planes: [], gastosPresupuesto: [],
+    tareasAsignadas: [], misTareas: [], proyectos: [], subtareasProyectos: [], pendientes: [],
+    apoyoCierre: [], redenciones: [],
   }
 }
 function save(d, opts={}) { 
+  if(window.__proliReiniciando) return
   try { localStorage.setItem(_currentUserKey, JSON.stringify(d)) } catch {} 
   if(window._sheetsSyncFn) try { window._sheetsSyncFn(d, opts) } catch {}
 }
@@ -565,7 +554,7 @@ function CT({ active, payload, label }) {
 
 function Dashboard({ data }) {
   const [filtroMes, setFiltroMes] = useState('')
-  const [filtroAnio, setFiltroAnio] = useState('2026')
+  const [filtroAnio, setFiltroAnio] = useState(ANIO_ACTUAL)
   const [filtroDist, setFiltroDist] = useState('')
   const [verTodosDist, setVerTodosDist] = useState(false)
   const [tipoActivo, setTipoActivo] = useState('')
@@ -686,8 +675,8 @@ function Dashboard({ data }) {
           {todosDistribuidores.map(d=><option key={d}>{d}</option>)}
         </select>
 
-        {(filtroMes||filtroAnio!=='2026'||filtroDist)&&(
-          <button onClick={()=>{setFiltroMes('');setFiltroAnio('2026');setFiltroDist('')}} style={{...S.btn('var(--bg3)','var(--text2)'),fontSize:12,padding:'5px 12px'}}>
+        {(filtroMes||filtroAnio!==ANIO_ACTUAL||filtroDist)&&(
+          <button onClick={()=>{setFiltroMes('');setFiltroAnio(ANIO_ACTUAL);setFiltroDist('')}} style={{...S.btn('var(--bg3)','var(--text2)'),fontSize:12,padding:'5px 12px'}}>
             Limpiar filtros
           </button>
         )}
@@ -987,7 +976,7 @@ function Inversiones({ data, setData }) {
   }
 
   const addFila = () => {
-    const n={id:Date.now(),fecha:'',anio:2026,mes:'',distribuidor:'',tipoPlan:'',concepto:'',inversion:0,galonesPlan:'',notas:''}
+    const n={id:Date.now(),fecha:'',anio:Number(ANIO_ACTUAL),mes:'',distribuidor:'',tipoPlan:'',concepto:'',inversion:0,galonesPlan:'',notas:''}
     const nd={...data,inversiones:[...data.inversiones,n]};setData(nd);save(nd)
     setTimeout(()=>startEdit(n.id,'distribuidor',''),60)
   }
@@ -998,7 +987,7 @@ function Inversiones({ data, setData }) {
     e.preventDefault()
     const rows=text.trim().split('\n').map(r=>r.split('\t'))
     const nuevas=rows.filter(r=>r.length>=2&&(r[0]||r[3])).map((r,i)=>({
-      id:Date.now()+i, fecha:r[0]||'', anio:Number(r[1])||2026, mes:normMes(r[2]||''),
+      id:Date.now()+i, fecha:r[0]||'', anio:Number(r[1])||Number(ANIO_ACTUAL), mes:normMes(r[2]||''),
       distribuidor:r[3]||'', tipoPlan:r[4]||'', concepto:r[5]||'',
       inversion:parseN(r[6]||0), galonesPlan:r[7]?parseN(r[7]):'', notas:r[8]||''
     })).filter(r=>r.distribuidor||r.mes)
@@ -1136,9 +1125,9 @@ function Inversiones({ data, setData }) {
 
 function Presupuesto({ data, setData, onIrDetalle }) {
   const [filtroMes, setFiltroMes] = useState('')
-  const [filtroAnio, setFiltroAnio] = useState('2026')
+  const [filtroAnio, setFiltroAnio] = useState(ANIO_ACTUAL)
   const [modalPres, setModalPres] = useState(false)
-  const [formP, setFormP] = useState({ mes:'', anio:2026, monto:'' })
+  const [formP, setFormP] = useState({ mes:'', anio:Number(ANIO_ACTUAL), monto:'' })
 
   const anios = [...new Set([
     ...(data.gastosPresupuesto||[]).map(g=>g.anio),
@@ -1192,7 +1181,7 @@ function Presupuesto({ data, setData, onIrDetalle }) {
     setData(nd)
     save(nd,{insertar:entry,tipo:'presupuestos'})
     setModalPres(false)
-    setFormP({mes:'',anio:2026,monto:''})
+    setFormP({mes:'',anio:Number(ANIO_ACTUAL),monto:''})
   }
 
   const delPres = id => {
@@ -1320,7 +1309,7 @@ function Presupuesto({ data, setData, onIrDetalle }) {
         <Modal title="Asignar presupuesto mensual" onClose={()=>setModalPres(false)}>
           <div style={{display:'flex',flexDirection:'column',gap:14}}>
             <Field label="Año">
-              <input type="number" value={formP.anio} onChange={e=>setFormP({...formP,anio:e.target.value})} placeholder="2026"/>
+              <input type="number" value={formP.anio} onChange={e=>setFormP({...formP,anio:e.target.value})} placeholder={ANIO_ACTUAL}/>
             </Field>
             <Field label="Mes *">
               <select value={formP.mes} onChange={e=>setFormP({...formP,mes:e.target.value})}>
@@ -1345,7 +1334,7 @@ function Presupuesto({ data, setData, onIrDetalle }) {
 
 function DetalleGastos({ data, setData, mesInicial='', onVolver }) {
   const [filtroMes, setFiltroMes] = useState(mesInicial||'')
-  const [filtroAnio, setFiltroAnio] = useState('2026')
+  const [filtroAnio, setFiltroAnio] = useState(ANIO_ACTUAL)
   const [busqueda, setBusqueda] = useState('')
   const [seleccionados, setSeleccionados] = useState(new Set())
   const [editCell, setEditCell] = useState(null)
@@ -1411,7 +1400,7 @@ function DetalleGastos({ data, setData, mesInicial='', onVolver }) {
   const addFila=()=>{
     const n={
       id:Date.now(),
-      anio:Number(filtroAnio)||2026,
+      anio:Number(filtroAnio)||Number(ANIO_ACTUAL),
       mes:filtroMes||'',
       gasto:'',
       valorFactura:0,
@@ -1463,7 +1452,7 @@ function DetalleGastos({ data, setData, mesInicial='', onVolver }) {
     const rows=txt.trim().split('\n').map(r=>r.split('\t'))
     const nuevas=rows.filter(r=>r[0]||r[1]).map((r,i)=>({
       id:Date.now()+i,
-      anio:Number(filtroAnio)||2026,
+      anio:Number(filtroAnio)||Number(ANIO_ACTUAL),
       mes:normMes(r[0]||filtroMes||''),
       gasto:r[1]||'',
       valorFactura:parseN(r[2]||0),
@@ -1677,7 +1666,7 @@ function Ventas({ data, setData }) {
   const [filtroDist, setFiltroDist] = useState('')
   const [busqueda, setBusqueda] = useState('')
   const [editId, setEditId] = useState(null)
-  const blank = { anio:2026, mes:'', distribuidor:'', galones:'', ventaNeta:'', notas:'' }
+  const blank = { anio:Number(ANIO_ACTUAL), mes:'', distribuidor:'', galones:'', ventaNeta:'', notas:'' }
   const [form, setForm] = useState(blank)
 
   const anios = [...new Set([...data.ventas.map(v=>v.anio),...data.inversiones.map(i=>i.anio)])].sort()
@@ -1865,7 +1854,7 @@ function Ventas({ data, setData }) {
       {modal&&(
         <Modal title={editId?'Editar venta':'Registrar venta'} onClose={()=>{setModal(false);setEditId(null)}}>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
-            <Field label="Año"><input type="number" value={form.anio} onChange={e=>setForm({...form,anio:e.target.value})} placeholder="2026"/></Field>
+            <Field label="Año"><input type="number" value={form.anio} onChange={e=>setForm({...form,anio:e.target.value})} placeholder={ANIO_ACTUAL}/></Field>
             <Field label="Mes *"><select value={form.mes} onChange={e=>setForm({...form,mes:e.target.value})}><option value="">Selecciona...</option>{MESES.map(m=><option key={m}>{m}</option>)}</select></Field>
             <Field label="Distribuidor *" span>
               <input list="dist-venta" value={form.distribuidor} onChange={e=>setForm({...form,distribuidor:e.target.value})} placeholder="Nombre del distribuidor"/>
@@ -1905,7 +1894,7 @@ function Planes({ data, setData }) {
   const [modal, setModal] = useState(false)
   const [modalHoja, setModalHoja] = useState(null)
   const [filtroQ, setFiltroQ] = useState('')
-  const [filtroAnio, setFiltroAnio] = useState('2026')
+  const [filtroAnio, setFiltroAnio] = useState(ANIO_ACTUAL)
   const [editId, setEditId] = useState(null)
   const [nuevaNota, setNuevaNota] = useState('')
 
@@ -1919,7 +1908,7 @@ function Planes({ data, setData }) {
   const blankPlanItem = () => ({ id: Date.now()+Math.random(), nombre:'', tienePago:'No', descripcionPago:'', condiciones:'' })
 
   const blank = {
-    distribuidor:'', anio:2026, quarter:'Q1', estado:'Activo',
+    distribuidor:'', anio:Number(ANIO_ACTUAL), quarter:'Q1', estado:'Activo',
     planesItems: [blankPlanItem()],
     metaMes1:'', metaMes2:'', metaMes3:'',
     metaGalonesMes1:'', metaGalonesMes2:'', metaGalonesMes3:'',
@@ -2402,7 +2391,7 @@ function ApoyoCierre({ data, setData, usuario }) {
   const [modalAsignacion, setModalAsignacion] = useState(false)
   const [modalRedencion, setModalRedencion] = useState(false)
   const [enviandoEmail, setEnviandoEmail] = useState(false)
-  const [formAsig, setFormAsig] = useState({ comercial:'', distribuidor:'', mes:'', anio:2026, monto:'' })
+  const [formAsig, setFormAsig] = useState({ comercial:'', distribuidor:'', mes:'', anio:Number(ANIO_ACTUAL), monto:'' })
   const [formRed, setFormRed] = useState({ cliente:'', producto:'', valor:'', notas:'', copiarJefe:false })
 
   const SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxpXwPP9P6Ik_WTXvoUKCscTZz2lbAARt_NV-2UUY-4bzajnIpEUcigT0VUrLklbKWI/exec'
@@ -2439,7 +2428,7 @@ function ApoyoCierre({ data, setData, usuario }) {
     const nd = {...data, apoyoCierre:[...apoyos, nueva]}
     setData(nd); save(nd)
     setModalAsignacion(false)
-    setFormAsig({ comercial:'', distribuidor:'', mes:'', anio:2026, monto:'' })
+    setFormAsig({ comercial:'', distribuidor:'', mes:'', anio:Number(ANIO_ACTUAL), monto:'' })
   }
 
   const guardarRedencion = async () => {
@@ -2451,7 +2440,7 @@ function ApoyoCierre({ data, setData, usuario }) {
       comercial: comercialActivo.comercial,
       distribuidor: comercialActivo.distribuidor,
       mes: mesActivo||comercialActivo.mes||'',
-      anio: comercialActivo.anio||2026,
+      anio: comercialActivo.anio||Number(ANIO_ACTUAL),
       cliente: formRed.cliente,
       producto: formRed.producto,
       valor: Number(formRed.valor),
@@ -2551,7 +2540,7 @@ function ApoyoCierre({ data, setData, usuario }) {
                 </div>
                 <div style={{display:'flex',gap:8,alignItems:'center'}}>
                   <button onClick={e=>{e.stopPropagation();
-                    setComercialActivo({comercial:c.comercial,distribuidor:'',mes:mesActivo||c.meses[0]||'',anio:2026})
+                    setComercialActivo({comercial:c.comercial,distribuidor:'',mes:mesActivo||c.meses[0]||'',anio:Number(ANIO_ACTUAL)})
                     setModalRedencion(true)
                   }} style={{...S.btn('var(--orange)','#fff'),fontSize:12,padding:'6px 14px'}}>
                     + Redención
@@ -2629,7 +2618,7 @@ function ApoyoCierre({ data, setData, usuario }) {
             </Field>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
               <Field label="Mes *"><select value={formAsig.mes} onChange={e=>setFormAsig({...formAsig,mes:e.target.value})}><option value="">Selecciona...</option>{MESES.map(m=><option key={m}>{m}</option>)}</select></Field>
-              <Field label="Año"><input type="number" value={formAsig.anio} onChange={e=>setFormAsig({...formAsig,anio:e.target.value})} placeholder="2026"/></Field>
+              <Field label="Año"><input type="number" value={formAsig.anio} onChange={e=>setFormAsig({...formAsig,anio:e.target.value})} placeholder={ANIO_ACTUAL}/></Field>
             </div>
             <Field label="Monto asignado (COP) *"><input type="number" value={formAsig.monto} onChange={e=>setFormAsig({...formAsig,monto:e.target.value})} placeholder="Ej: 1200000"/></Field>
           </div>
@@ -2690,7 +2679,7 @@ function exportarExcel(data) {
   const ws5 = XLSX.utils.json_to_sheet(data.pendientes.map(p=>({ Distribuidor:p.distribuidor, Tarea:p.tarea, Categoria:p.categoria, 'Fecha Limite':p.fechaLimite, Prioridad:p.prioridad, Estado:p.estado, Responsable:p.responsable, Notas:p.notas })))
   ws5['!cols']=[22,35,16,13,10,12,16,28].map(w=>({wch:w}))
   XLSX.utils.book_append_sheet(wb,ws5,'Pendientes')
-  const ws6 = XLSX.utils.json_to_sheet((data.gastosPresupuesto||[]).filter(g=>g.mes||g.gasto).map((g,i)=>({'id':g.id||Date.now()+i,'año':g.anio||2026,'Mes':g.mes||'','Gasto (Nom. Producto, Cliente)':g.gasto||'','Valor Factura':Number(g.valorFactura)||0,'Canal':g.canal||'','Observación (ATJ)':g.observacion||'','Estado':g.estado||'Pendiente','Centro de Costos':g.centroCostos||'','Orden de Compra':g.ordenCompra||'','NIT Proveedor':g.nitProveedor||'','Nom. Proveedor':g.nomProveedor||'','Doc. Cargado':g.docCargado||'','Obs. Katherine':g.obsKatherine||'','notas':g.notas||''})))
+  const ws6 = XLSX.utils.json_to_sheet((data.gastosPresupuesto||[]).filter(g=>g.mes||g.gasto).map((g,i)=>({'id':g.id||Date.now()+i,'año':g.anio||Number(ANIO_ACTUAL),'Mes':g.mes||'','Gasto (Nom. Producto, Cliente)':g.gasto||'','Valor Factura':Number(g.valorFactura)||0,'Canal':g.canal||'','Observación (ATJ)':g.observacion||'','Estado':g.estado||'Pendiente','Centro de Costos':g.centroCostos||'','Orden de Compra':g.ordenCompra||'','NIT Proveedor':g.nitProveedor||'','Nom. Proveedor':g.nomProveedor||'','Doc. Cargado':g.docCargado||'','Obs. Katherine':g.obsKatherine||'','notas':g.notas||''})))
   ws6['!cols']=[14,8,12,35,16,10,25,12,16,14,14,18,10,18,20].map(w=>({wch:w}))
   XLSX.utils.book_append_sheet(wb,ws6,'GASTOS_PRESUPUESTO')
   XLSX.writeFile(wb,`Tracker_${new Date().toISOString().slice(0,10)}.xlsx`)
@@ -2718,7 +2707,7 @@ function parsearExcel(file, data, setData, onDone) {
       if(invRows?.length) {
         const nuevas=invRows.filter(r=>r['Distribuidor']||r['distribuidor']).map((r,i)=>({
           id:Date.now()+i, fecha:String(r['Fecha']||''),
-          anio:Number(r['Año']||r['Ano']||r['año']||2026), mes:normMes(String(r['Mes']||'').trim()),
+          anio:Number(r['Año']||r['Ano']||r['año']||Number(ANIO_ACTUAL)), mes:normMes(String(r['Mes']||'').trim()),
           distribuidor:String(r['Distribuidor']||r['distribuidor']||'').trim(),
           tipoPlan:String(r['Tipo Plan']||'').trim(), concepto:String(r['Concepto']||'').trim(),
           inversion:parseN(r['Inversión COP']||r['Inversion COP']||r['Inversión']||r['Inversion']||0),
@@ -2731,7 +2720,7 @@ function parsearExcel(file, data, setData, onDone) {
       if(ventRows?.length) {
         const nuevas=ventRows.filter(r=>r['Distribuidor']||r['distribuidor']).map((r,i)=>({
           id:Date.now()+10000+i,
-          anio:Number(r['Año']||r['Ano']||r['año']||2026),
+          anio:Number(r['Año']||r['Ano']||r['año']||Number(ANIO_ACTUAL)),
           mes:normMes(String(r['Mes']||r['mes']||'').trim()),
           distribuidor:String(r['Distribuidor']||r['distribuidor']||'').trim(),
           galones:parseN(r['Galones']||r['galones']||0),
@@ -2743,7 +2732,7 @@ function parsearExcel(file, data, setData, onDone) {
       const presRows = leer('Presupuesto')
       if(presRows?.length) {
         const nuevas=presRows.filter(r=>r['Mes']||r['mes']).map((r,i)=>({
-          id:Date.now()+20000+i, anio:Number(r['Año']||r['Ano']||2026),
+          id:Date.now()+20000+i, anio:Number(r['Año']||r['Ano']||Number(ANIO_ACTUAL)),
           mes:normMes(String(r['Mes']||r['mes']||'').trim()), monto:parseN(r['Presupuesto COP']||r['Presupuesto']||0),
         }))
         if(nuevas.length){data={...data,presupuestos:[...data.presupuestos,...nuevas]};importados.Presupuesto=nuevas.length}
@@ -2752,7 +2741,7 @@ function parsearExcel(file, data, setData, onDone) {
       if(planRows?.length) {
         const nuevas=planRows.filter(r=>r['Distribuidor']||r['distribuidor']).map((r,i)=>({
           id:Date.now()+30000+i, distribuidor:String(r['Distribuidor']||r['distribuidor']||'').trim(),
-          anio:Number(r['Año']||r['Ano']||2026), quarter:r['Quarter']||'Q1', estado:r['Estado']||'Activo',
+          anio:Number(r['Año']||r['Ano']||Number(ANIO_ACTUAL)), quarter:r['Quarter']||'Q1', estado:r['Estado']||'Activo',
           tiposPlan:String(r['Tipos de Plan']||'').split(',').map(s=>s.trim()).filter(Boolean),
           metaGalones:parseN(r['Meta Galones']||0), metaVenta:parseN(r['Meta Venta COP']||0),
           condiciones:String(r['Condiciones']||''), acuerdos:String(r['Acuerdos']||''),
@@ -2791,7 +2780,7 @@ function parsearExcel(file, data, setData, onDone) {
             else if(rawVal && !String(rawVal).startsWith('=')) valorFactura = parseN(rawVal)
             return {
               id: Date.now()+50000+i,
-              anio: Number(r['Año']||r['Ano']||2026),
+              anio: Number(r['Año']||r['Ano']||Number(ANIO_ACTUAL)),
               mes: normMes(String(r['Mes']||'Sin mes').trim()),
               gasto: String(r['Gasto (Nom. Producto, Cliente)']||r['Gasto']||'').trim(),
               valorFactura,
@@ -3009,7 +2998,7 @@ function Asistente({ data, setData, onClose }) {
 // ═══════════════════════════════════════════════════════
 // COMPONENTES COMPARTIDOS DE TAREAS (diseño limpio)
 // ═══════════════════════════════════════════════════════
-const ORDEN_ESTADOS = {'En proceso':0,'Pendiente':1,'Finalizada':3,'Listo':3,'Cancelada':4}
+const ORDEN_ESTADOS = {'En proceso':0,'En revisión':0.5,'Pendiente':1,'Finalizada':3,'Listo':3,'Cancelada':4}
 const fechaLimiteItem = t => t?.fechaLimite || t?.fechaEntrega || ''
 const estaCerrada = t => ['Finalizada','Listo','Cancelada'].includes(t?.estado)
 
@@ -3045,6 +3034,7 @@ function agregarComentarioA(item, autor, texto) {
 const COLOR_ESTADO = {
   'En proceso':{c:'#2457d6',bg:'#dbeafe'},
   'Pendiente':{c:'#b45309',bg:'#fef3c7'},
+  'En revisión':{c:'#7c3aed',bg:'#ede9fe'},
   'Finalizada':{c:'var(--green)',bg:'var(--green-soft)'},
   'Listo':{c:'var(--green)',bg:'var(--green-soft)'},
   'Cancelada':{c:'#64748b',bg:'#f1f5f9'},
@@ -3216,75 +3206,189 @@ function FilaSemana({ t, onIr }) {
 function MiSemana({ data, usuario, onIr }) {
   const persona = nombrePersonaPorUsuario(usuario)
   const esMio = t => normalizarNombreResponsable(t.responsable)===normalizarNombreResponsable(persona)
-  const [verMas, setVerMas] = useState({})
+  const [vistaCal, setVistaCal] = useState('semana')   // semana | mes
+  const [ancla, setAncla] = useState(()=>{ const d=new Date(); d.setHours(0,0,0,0); return d })
+  const [verVencidas, setVerVencidas] = useState(false)
+  const [verSinFecha, setVerSinFecha] = useState(false)
+  const [diaAbierto, setDiaAbierto] = useState(null)
 
   const todas = [
-    ...(data.tareasAsignadas||[]).filter(esMio).map(t=>({...t,__origen:`✍️ Asignada por ${t.asignadoPor||NOMBRE_LIDER}`,__destino:'tareasasignadas'})),
-    ...(data.misTareas||[]).filter(esMio).map(t=>({...t,__origen:'🙋 Personal',__destino:'tareasProyectos'})),
-    ...subtareasDeData(data).filter(esMio).map(t=>({...t,__origen:`🗂️ ${t.proyecto||'Proyecto'}`,__destino:'tareasProyectos'})),
+    ...(data.tareasAsignadas||[]).filter(esMio).map(t=>({...t,__origen:`✍️ Asignada por ${t.asignadoPor||NOMBRE_LIDER}`,__destino:'tareasasignadas',__tipo:'asignada'})),
+    ...(data.misTareas||[]).filter(esMio).map(t=>({...t,__origen:'🙋 Personal',__destino:'tareasProyectos',__tipo:'personal'})),
+    ...subtareasDeData(data).filter(esMio).map(t=>({...t,__origen:`🗂️ ${t.proyecto||'Proyecto'}`,__destino:'tareasProyectos',__tipo:'proyecto'})),
   ]
   const abiertas = todas.filter(t=>!estaCerrada(t))
-  const hace7 = new Date(); hace7.setHours(0,0,0,0); hace7.setDate(hace7.getDate()-7)
-  const hechasSemana = todas.filter(t=>(t.estado==='Finalizada'||t.estado==='Listo') && (parseFechaFlexible(t.fechaFinalizacion)||0) >= hace7)
+  const hoy0 = new Date(); hoy0.setHours(0,0,0,0)
+  const hace7 = new Date(hoy0); hace7.setDate(hace7.getDate()-7)
+  const hechas = t => t.estado==='Finalizada' || t.estado==='Listo'
+  const hechasSemana = todas.filter(t=>hechas(t) && (parseFechaFlexible(t.fechaFinalizacion)||0) >= hace7)
+  const vencidas = abiertas.filter(t=>{const d=diasParaVencer(t);return d!==null&&d<0}).sort((a,b)=>diasParaVencer(a)-diasParaVencer(b))
+  const sinFecha = abiertas.filter(t=>diasParaVencer(t)===null)
+  const venceHoy = abiertas.filter(t=>diasParaVencer(t)===0)
+  const proximos7 = abiertas.filter(t=>{const d=diasParaVencer(t);return d!==null&&d>=1&&d<=7})
 
-  const grupo = f => ordenarTareas(abiertas.filter(t=>f(diasParaVencer(t)))).sort((a,b)=>(diasParaVencer(a)??999)-(diasParaVencer(b)??999))
-  const vencidas = grupo(d=>d!==null&&d<0)
-  const hoy = grupo(d=>d===0)
-  const manana = grupo(d=>d===1)
-  const semana = grupo(d=>d!==null&&d>=2&&d<=7)
-  const despues = grupo(d=>d!==null&&d>7)
-  const sinFecha = grupo(d=>d===null)
+  // Cada actividad va en el día de su fecha límite (las cerradas sin cancelar también, con ✓)
+  const claveDia = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+  const porDia = new Map()
+  todas.filter(t=>t.estado!=='Cancelada').forEach(t=>{
+    const f = parseFechaFlexible(fechaLimiteItem(t)); if(!f) return
+    const k = claveDia(f); if(!porDia.has(k)) porDia.set(k,[]); porDia.get(k).push(t)
+  })
+  const orden = t => (hechas(t)?2:t.estado==='En proceso'?0:1)
+  const delDia = d => (porDia.get(claveDia(d))||[]).slice().sort((a,b)=>orden(a)-orden(b))
+
+  const sumarDias = (d,n) => { const x=new Date(d); x.setDate(x.getDate()+n); return x }
+  const lunesDe = d => sumarDias(d, -((d.getDay()+6)%7))
+  const inicioSemana = lunesDe(ancla)
+  const diasSemana = Array.from({length:7},(_,i)=>sumarDias(inicioSemana,i))
+  const primeroMes = new Date(ancla.getFullYear(), ancla.getMonth(), 1)
+  const inicioMes = lunesDe(primeroMes)
+  const semanasMes = Math.ceil((((primeroMes.getDay()+6)%7) + new Date(ancla.getFullYear(), ancla.getMonth()+1, 0).getDate())/7)
+  const diasMes = Array.from({length:semanasMes*7},(_,i)=>sumarDias(inicioMes,i))
+  const mover = n => setAncla(a => vistaCal==='semana' ? sumarDias(a,7*n) : new Date(a.getFullYear(), a.getMonth()+n, 1))
+  const esHoy = d => d.getTime()===hoy0.getTime()
+  const fmtCorto = d => d.toLocaleDateString('es-CO',{day:'numeric',month:'short'})
+  const tituloRango = vistaCal==='semana'
+    ? `${fmtCorto(diasSemana[0])} – ${fmtCorto(diasSemana[6])} ${diasSemana[6].getFullYear()}`
+    : (s=>s.charAt(0).toUpperCase()+s.slice(1))(ancla.toLocaleDateString('es-CO',{month:'long',year:'numeric'}))
+  const NOMBRES_DIA = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']
+  const COLOR_TIPO = { asignada:'#2457d6', personal:'#f37021', proyecto:'#0d9488' }
 
   const fechaHoyTxt = new Date().toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'})
   const fechaHoy = fechaHoyTxt.charAt(0).toUpperCase()+fechaHoyTxt.slice(1)
-  const chip = (n,label,color) => (
-    <div style={{...S.card,padding:'12px 14px',display:'flex',flexDirection:'column',gap:2,borderTop:'3px solid '+color,background:`linear-gradient(180deg, color-mix(in srgb, ${color} 9%, white) 0%, #fff 70%)`}}>
-      <span style={{fontSize:22,fontWeight:800,color}}>{n}</span>
-      <span style={{fontSize:11,color:'var(--text3)',fontWeight:600}}>{label}</span>
-    </div>
-  )
-  const seccion = (id,titulo,color,lista,plegada=false) => {
-    if(!lista.length) return null
-    const abierta = !plegada || verMas[id]
+
+  const Tarjeta = ({ t, compacta }) => {
+    const ce = COLOR_ESTADO[t.estado] || COLOR_ESTADO['Pendiente']
+    const ok = hechas(t)
+    const venc = !ok && (diasParaVencer(t)??0) < 0
+    const c = COLOR_TIPO[t.__tipo]
     return (
-      <div key={id} style={{display:'flex',flexDirection:'column',gap:8}}>
-        <div onClick={plegada?()=>setVerMas(v=>({...v,[id]:!v[id]})):undefined} style={{display:'flex',alignItems:'center',gap:8,cursor:plegada?'pointer':'default'}}>
-          <span style={{width:8,height:8,borderRadius:'50%',background:color}}/>
-          <span style={{fontSize:13,fontWeight:700,color:'var(--text)'}}>{titulo}</span>
-          <span style={{fontSize:12,color:'var(--text3)'}}>{lista.length}</span>
-          {plegada&&<span style={{fontSize:12,color:'var(--accent2)',fontWeight:600}}>{abierta?'Ocultar':'Mostrar'}</span>}
-          <div style={{flex:1,height:1,background:'var(--border)'}}/>
-        </div>
-        {abierta&&lista.map(t=><FilaSemana key={t.__destino+'_'+t.id} t={t} onIr={onIr}/>)}
+      <div onClick={()=>onIr&&onIr(t.__destino)} title={`${t.nombre}\n${t.__origen}\n${t.estado||'Pendiente'}`}
+        style={{cursor:'pointer',background:ok?'#f1f5f9':`color-mix(in srgb, ${c} 9%, white)`,borderLeft:`3px solid ${ok?'#94a3b8':c}`,borderRadius:8,padding:compacta?'3px 6px':'7px 8px',
+          outline:venc?'1.5px solid #e03c3c':'none',transition:'transform .12s',opacity:ok?.75:1}}
+        onMouseEnter={e=>e.currentTarget.style.transform='translateY(-1px)'} onMouseLeave={e=>e.currentTarget.style.transform='none'}>
+        <div style={{fontSize:compacta?11:12,fontWeight:700,color:ok?'#64748b':'var(--text)',lineHeight:1.25,textDecoration:ok?'line-through':'none',
+          overflow:'hidden',display:'-webkit-box',WebkitLineClamp:compacta?1:2,WebkitBoxOrient:'vertical'}}>{ok?'✓ ':''}{t.nombre}</div>
+        {!compacta&&(
+          <div style={{display:'flex',alignItems:'center',gap:4,marginTop:4,flexWrap:'wrap'}}>
+            <span style={{fontSize:10,color:c,fontWeight:700,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:'100%'}}>{t.__tipo==='proyecto'?`🗂️ ${t.proyecto||'Proyecto'}`:t.__tipo==='personal'?'🙋 Personal':'✍️ Asignada'}</span>
+            {!ok&&t.estado==='En proceso'&&<span style={{fontSize:9.5,fontWeight:700,padding:'1px 6px',borderRadius:999,background:ce.bg,color:ce.c}}>En proceso</span>}
+          </div>
+        )}
       </div>
     )
   }
 
+  const chip = (n,label,color,emoji) => (
+    <div style={{...S.card,padding:'10px 14px',display:'flex',alignItems:'center',gap:10,borderTop:'3px solid '+color}}>
+      <span style={{fontSize:20}}>{emoji}</span>
+      <div><div style={{fontSize:20,fontWeight:800,color,lineHeight:1}}>{n}</div><div style={{fontSize:11,color:'var(--text3)',fontWeight:600,marginTop:3}}>{label}</div></div>
+    </div>
+  )
+  const btnSeg = (activo) => ({border:'none',cursor:'pointer',fontFamily:'var(--font)',fontSize:12.5,fontWeight:activo?700:500,padding:'7px 14px',borderRadius:8,background:activo?'#fff':'transparent',color:activo?'var(--accent2)':'var(--text2)',boxShadow:activo?'0 1px 4px rgba(30,16,64,.12)':'none'})
+  const btnNav = {border:'1px solid var(--border)',background:'#fff',borderRadius:8,cursor:'pointer',padding:'6px 11px',fontSize:13,fontWeight:700,color:'var(--text2)',fontFamily:'var(--font)'}
+
   return (
-    <div style={{display:'flex',flexDirection:'column',gap:18,maxWidth:980}}>
+    <div style={{display:'flex',flexDirection:'column',gap:16}}>
       <div>
         <h2 style={{fontSize:20,margin:0}}>Hola {persona} 👋</h2>
         <div style={{fontSize:12.5,color:'var(--text3)',marginTop:4}}>{fechaHoy}</div>
       </div>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:10}}>
-        {chip(vencidas.length,'Vencidas',vencidas.length?'#e03c3c':'#16a25a')}
-        {chip(hoy.length,'Vencen hoy',hoy.length?'#dc2626':'#64748b')}
-        {chip(manana.length+semana.length,'Resto de la semana','#f15a22')}
-        {chip(abiertas.filter(t=>t.estado==='En proceso').length,'En proceso','#2457d6')}
-        {chip(hechasSemana.length,'Hechas en 7 días','#16a25a')}
+
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:10}}>
+        {chip(venceHoy.length,'Para hoy',venceHoy.length?'#dc2626':'#64748b','📌')}
+        {chip(proximos7.length,'Próximos 7 días','#f37021','🗓️')}
+        {chip(abiertas.filter(t=>t.estado==='En proceso').length,'En proceso','#2457d6','⚙️')}
+        {chip(hechasSemana.length,'Hechas en 7 días','#16a25a','✅')}
       </div>
-      {!abiertas.length&&(
-        <div style={{...S.card,padding:40,textAlign:'center',color:'var(--text3)'}}>
-          <div style={{fontSize:30,marginBottom:8}}>🎉</div>
-          <div style={{fontWeight:700,color:'var(--text)'}}>No tienes pendientes abiertos</div>
+
+      {vencidas.length>0&&(
+        <div style={{background:'#fef2f2',border:'1px solid #fecaca',borderRadius:12,padding:'10px 14px'}}>
+          <div onClick={()=>setVerVencidas(v=>!v)} style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer'}}>
+            <span style={{fontSize:15}}>⏰</span>
+            <span style={{fontSize:13,fontWeight:800,color:'#b91c1c'}}>Tienes {vencidas.length} {vencidas.length===1?'actividad vencida':'actividades vencidas'}</span>
+            <span style={{fontSize:12,color:'#b91c1c',marginLeft:'auto',fontWeight:600}}>{verVencidas?'Ocultar ▴':'Ver ▾'}</span>
+          </div>
+          {verVencidas&&<div style={{display:'flex',flexDirection:'column',gap:6,marginTop:10}}>{vencidas.map(t=><FilaSemana key={t.__destino+'_'+t.id} t={t} onIr={onIr}/>)}</div>}
         </div>
       )}
-      {seccion('venc','Vencidas','var(--red)',vencidas)}
-      {seccion('hoy','Hoy','#dc2626',hoy)}
-      {seccion('man','Mañana','#d97706',manana)}
-      {seccion('sem','Esta semana','#d97706',semana)}
-      {seccion('desp','Más adelante','#0d9488',despues,true)}
-      {seccion('sinf','Sin fecha límite','var(--text3)',sinFecha,true)}
+
+      {/* Calendario */}
+      <div style={{...S.card,padding:14,display:'flex',flexDirection:'column',gap:12}}>
+        <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+          <button onClick={()=>mover(-1)} style={btnNav}>‹</button>
+          <button onClick={()=>setAncla(new Date(hoy0))} style={{...btnNav,fontSize:12}}>Hoy</button>
+          <button onClick={()=>mover(1)} style={btnNav}>›</button>
+          <span style={{fontSize:16,fontWeight:800,color:'var(--text)',marginLeft:6}}>{tituloRango}</span>
+          <div style={{display:'flex',gap:10,marginLeft:'auto',alignItems:'center',flexWrap:'wrap'}}>
+            {[['asignada','Asignadas'],['personal','Personales'],['proyecto','Proyectos']].map(([k,l])=>(
+              <span key={k} style={{display:'flex',alignItems:'center',gap:4,fontSize:11,color:'var(--text2)'}}><span style={{width:9,height:9,borderRadius:3,background:COLOR_TIPO[k]}}/>{l}</span>
+            ))}
+            <div style={{display:'flex',background:'var(--bg3)',borderRadius:10,padding:3}}>
+              <button onClick={()=>setVistaCal('semana')} style={btnSeg(vistaCal==='semana')}>Semana</button>
+              <button onClick={()=>setVistaCal('mes')} style={btnSeg(vistaCal==='mes')}>Mes</button>
+            </div>
+          </div>
+        </div>
+
+        <div style={{overflowX:'auto'}}>
+          {vistaCal==='semana' ? (
+            <div style={{display:'grid',gridTemplateColumns:'repeat(7,minmax(130px,1fr))',gap:8,minWidth:920}}>
+              {diasSemana.map((d,i)=>{
+                const items = delDia(d)
+                const hoyEs = esHoy(d)
+                const finde = i>=5
+                return (
+                  <div key={i} style={{borderRadius:12,background:hoyEs?'#fff7ed':finde?'#f8fafc':'#fff',border:hoyEs?'2px solid #f37021':'1px solid var(--border)',minHeight:340,display:'flex',flexDirection:'column'}}>
+                    <div style={{padding:'9px 10px 7px',borderBottom:'1px solid var(--border)',display:'flex',alignItems:'baseline',gap:6}}>
+                      <span style={{fontSize:11,fontWeight:700,color:hoyEs?'#f37021':'var(--text3)',textTransform:'uppercase'}}>{NOMBRES_DIA[i]}</span>
+                      <span style={{fontSize:20,fontWeight:800,color:hoyEs?'#f37021':'var(--text)'}}>{d.getDate()}</span>
+                      {hoyEs&&<span style={{fontSize:10,fontWeight:800,color:'#fff',background:'#f37021',borderRadius:999,padding:'1px 7px',marginLeft:'auto'}}>HOY</span>}
+                      {!hoyEs&&items.length>0&&<span style={{fontSize:10.5,color:'var(--text3)',marginLeft:'auto'}}>{items.length}</span>}
+                    </div>
+                    <div style={{padding:7,display:'flex',flexDirection:'column',gap:6,flex:1}}>
+                      {items.length ? items.map(t=><Tarjeta key={t.__destino+'_'+t.id} t={t}/>)
+                        : <div style={{margin:'auto',fontSize:11,color:'#cbd5e1'}}>Libre</div>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <div style={{minWidth:860}}>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(7,1fr)',gap:6,marginBottom:6}}>
+                {NOMBRES_DIA.map(n=><div key={n} style={{fontSize:11,fontWeight:700,color:'var(--text3)',textTransform:'uppercase',textAlign:'center'}}>{n}</div>)}
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(7,1fr)',gap:6}}>
+                {diasMes.map((d,i)=>{
+                  const items = delDia(d)
+                  const fuera = d.getMonth()!==ancla.getMonth()
+                  const hoyEs = esHoy(d)
+                  const k = claveDia(d)
+                  const todo = diaAbierto===k
+                  return (
+                    <div key={i} style={{borderRadius:10,minHeight:104,padding:6,background:hoyEs?'#fff7ed':fuera?'#f8fafc':'#fff',border:hoyEs?'2px solid #f37021':'1px solid var(--border)',opacity:fuera?.55:1,display:'flex',flexDirection:'column',gap:4}}>
+                      <div style={{fontSize:12,fontWeight:800,color:hoyEs?'#f37021':'var(--text2)'}}>{d.getDate()}</div>
+                      {(todo?items:items.slice(0,3)).map(t=><Tarjeta key={t.__destino+'_'+t.id} t={t} compacta/>)}
+                      {items.length>3&&<button onClick={()=>setDiaAbierto(todo?null:k)} style={{border:'none',background:'none',cursor:'pointer',fontSize:10.5,fontWeight:700,color:'var(--accent2)',textAlign:'left',padding:0,fontFamily:'var(--font)'}}>{todo?'Ver menos':`+${items.length-3} más`}</button>}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {sinFecha.length>0&&(
+        <div style={{...S.card,padding:'10px 14px'}}>
+          <div onClick={()=>setVerSinFecha(v=>!v)} style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer'}}>
+            <span>📝</span><span style={{fontSize:13,fontWeight:700}}>Sin fecha límite</span><span style={{fontSize:12,color:'var(--text3)'}}>{sinFecha.length}</span>
+            <span style={{fontSize:12,color:'var(--accent2)',marginLeft:'auto',fontWeight:600}}>{verSinFecha?'Ocultar ▴':'Ver ▾'}</span>
+          </div>
+          {verSinFecha&&<div style={{display:'flex',flexDirection:'column',gap:6,marginTop:10}}>{sinFecha.map(t=><FilaSemana key={t.__destino+'_'+t.id} t={t} onIr={onIr}/>)}</div>}
+        </div>
+      )}
     </div>
   )
 }
@@ -3814,6 +3918,7 @@ function obtenerUidResponsable(nombre='') {
 const ESTADO_PROY = {
   'Pendiente': { color:'var(--yellow)',  bg:'rgba(180,83,9,0.1)' },
   'En proceso':{ color:'var(--accent2)', bg:'var(--accent-soft)' },
+  'En revisión':{ color:'#7c3aed', bg:'#ede9fe' },
   'Finalizada':{ color:'var(--green)',   bg:'var(--green-soft)'  },
 }
 
@@ -3981,6 +4086,7 @@ function FormProyecto({ form, setForm, onSave, titulo, onClose, guardando=false,
           </Field>
           <Field label="Fecha de entrega"><input type="date" value={form.fechaEntrega} onChange={e=>setForm({...form,fechaEntrega:e.target.value})}/></Field>
         </div>
+        <Field label="Fecha de inicio (para el cronograma)"><input type="date" value={form.fechaInicio||''} onChange={e=>setForm({...form,fechaInicio:e.target.value})}/></Field>
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
           <Field label="Estado">
             <select value={form.estado} onChange={e=>setForm({...form,estado:e.target.value})}>
@@ -4484,8 +4590,982 @@ function MisTareas({ data, setData, usuario }) {
   )
 }
 
+// ═══════════════════════════════════════════════════════
+// CRONOGRAMA (GANTT) DE PROYECTOS — lo ve todo el equipo
+// ═══════════════════════════════════════════════════════
+const DIA_MS = 86400000
+const aDia = d => { const x = new Date(d); x.setHours(0,0,0,0); return x }
+function rangoActividad(s, proyecto) {
+  const fin = parseFechaFlexible(s.fechaEntrega) || parseFechaFlexible(proyecto?.fechaEntrega)
+  let ini = parseFechaFlexible(s.fechaInicio) || parseFechaFlexible(s.fechaCreacion) || parseFechaFlexible(proyecto?.fechaInicio) || parseFechaFlexible(proyecto?.fechaCreacion)
+  if(!fin && !ini) return null
+  const f = aDia(fin || new Date(ini.getTime()+3*DIA_MS))
+  let i = aDia(ini || new Date(f.getTime()-3*DIA_MS))
+  if(i>f) i = new Date(f)
+  return { ini:i, fin:f }
+}
+
+function CronogramaProyectos({ proyectos, personaActual }) {
+  const [alcance, setAlcance] = useState('equipo')      // equipo | mios
+  const [verFinalizados, setVerFinalizados] = useState(false)
+  const [escala, setEscala] = useState('semanas')       // semanas | meses
+  const [cerrados, setCerrados] = useState({})
+  const hoy = aDia(new Date())
+  const pxDia = escala==='semanas' ? 22 : 7
+  const yo = normalizarNombreResponsable(personaActual)
+
+  const filas = proyectos
+    .filter(p => verFinalizados || p.estado!=='Finalizada')
+    .filter(p => alcance==='equipo' || normalizarNombreResponsable(p.responsable)===yo || (p.subtareas||[]).some(s=>normalizarNombreResponsable(s.responsable)===yo))
+    .map(p => {
+      const subs = (p.subtareas||[])
+        .filter(s => verFinalizados || s.estado!=='Finalizada' || p.estado==='Finalizada')
+        .map(s => ({...s, __r: rangoActividad(s,p)}))
+        .filter(s => s.__r)
+        .sort((a,b)=>a.__r.ini-b.__r.ini)
+      const propio = rangoActividad({fechaInicio:p.fechaInicio,fechaCreacion:p.fechaCreacion,fechaEntrega:p.fechaEntrega}, null)
+      const rangos = [propio, ...subs.map(s=>s.__r)].filter(Boolean)
+      if(!rangos.length) return null
+      const ini = new Date(Math.min(...rangos.map(r=>r.ini)))
+      const fin = new Date(Math.max(...rangos.map(r=>r.fin)))
+      const todas = p.subtareas||[]
+      const pct = todas.length ? Math.round(todas.filter(s=>s.estado==='Finalizada').length/todas.length*100) : (p.estado==='Finalizada'?100:0)
+      const personas = [...new Set([p.responsable, ...todas.map(s=>s.responsable)].filter(Boolean))]
+      return { p, subs, ini, fin, pct, personas }
+    })
+    .filter(Boolean)
+    .sort((a,b)=>a.ini-b.ini)
+
+  if(!filas.length) return (
+    <div style={{...S.card,padding:44,textAlign:'center',color:'var(--text3)'}}>
+      <div style={{fontSize:30,marginBottom:8}}>📅</div>
+      <div style={{fontWeight:700,color:'var(--text)'}}>No hay proyectos con fechas para mostrar</div>
+      <div style={{fontSize:13,marginTop:4}}>Ponle fecha de entrega (y si quieres, de inicio) a los proyectos y actividades.</div>
+    </div>
+  )
+
+  // Rango visible: desde el inicio más temprano (máx. 2 semanas antes de hoy) hasta el último fin
+  let desde = new Date(Math.min(...filas.map(f=>f.ini)))
+  let hasta = new Date(Math.max(...filas.map(f=>f.fin), hoy.getTime()+14*DIA_MS))
+  desde = aDia(new Date(Math.max(desde.getTime(), hoy.getTime()-60*DIA_MS)))
+  desde = new Date(desde.getTime() - ((desde.getDay()+6)%7)*DIA_MS)   // arranca en lunes
+  hasta = new Date(hasta.getTime()+7*DIA_MS)
+  const totalDias = Math.round((hasta-desde)/DIA_MS)
+  const ancho = totalDias*pxDia
+  const xDe = d => Math.round((aDia(d)-desde)/DIA_MS)*pxDia
+  const anchoDe = r => Math.max(pxDia, (Math.round((r.fin-r.ini)/DIA_MS)+1)*pxDia)
+
+  // Encabezado: meses y semanas
+  const meses = []; const semanas = []
+  for(let d=new Date(desde); d<hasta; d=new Date(d.getTime()+DIA_MS)) {
+    if(d.getDate()===1 || d.getTime()===desde.getTime()) meses.push(new Date(d))
+    if(d.getDay()===1) semanas.push(new Date(d))
+  }
+  const COL_IZQ = 270
+  const xHoy = xDe(hoy) + Math.round(pxDia/2)
+  const LineaHoy = ({etiqueta}) => (
+    <div style={{position:'absolute',top:0,bottom:0,left:xHoy,width:2,background:'#f37021',zIndex:1,pointerEvents:'none'}}>
+      {etiqueta&&<span style={{position:'absolute',top:2,left:4,fontSize:9.5,fontWeight:800,color:'#f37021',whiteSpace:'nowrap'}}>HOY</span>}
+    </div>
+  )
+  const ALTO = 34
+
+  const BarraActividad = ({ s, p }) => {
+    const c = colorPersona(s.responsable)
+    const fin = s.estado==='Finalizada'
+    const vencida = !fin && s.__r.fin < hoy
+    const mia = normalizarNombreResponsable(s.responsable)===yo
+    return (
+      <div title={`${s.nombre}\n${s.responsable||'Sin responsable'} · ${s.estado||'Pendiente'}\n${s.__r.ini.toLocaleDateString('es-CO')} → ${s.__r.fin.toLocaleDateString('es-CO')}`}
+        style={{position:'absolute',zIndex:2,top:7,left:xDe(s.__r.ini),width:anchoDe(s.__r),height:ALTO-14,borderRadius:6,
+          background:fin?c.bg:c.c,opacity:fin?.75:1,border:vencida?'2px solid #e03c3c':mia?'2px solid #0f172a':'none',
+          color:fin?c.c:'#fff',fontSize:10.5,fontWeight:700,display:'flex',alignItems:'center',padding:'0 6px',overflow:'hidden',whiteSpace:'nowrap',boxSizing:'border-box'}}>
+        {fin?'✓ ':''}{s.responsable||'—'}
+      </div>
+    )
+  }
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',gap:12}}>
+      <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
+        <div style={{display:'flex',background:'var(--bg3)',borderRadius:10,padding:3}}>
+          {[['equipo','Todo el equipo'],['mios','Donde participo']].map(([id,l])=>(
+            <button key={id} onClick={()=>setAlcance(id)} style={{border:'none',cursor:'pointer',fontFamily:'var(--font)',fontSize:12.5,fontWeight:alcance===id?700:500,padding:'7px 12px',borderRadius:8,background:alcance===id?'#fff':'transparent',color:alcance===id?'var(--accent2)':'var(--text2)'}}>{l}</button>
+          ))}
+        </div>
+        <div style={{display:'flex',background:'var(--bg3)',borderRadius:10,padding:3}}>
+          {[['semanas','Semanas'],['meses','Meses']].map(([id,l])=>(
+            <button key={id} onClick={()=>setEscala(id)} style={{border:'none',cursor:'pointer',fontFamily:'var(--font)',fontSize:12.5,fontWeight:escala===id?700:500,padding:'7px 12px',borderRadius:8,background:escala===id?'#fff':'transparent',color:escala===id?'var(--accent2)':'var(--text2)'}}>{l}</button>
+          ))}
+        </div>
+        <label style={{display:'flex',alignItems:'center',gap:6,fontSize:12.5,color:'var(--text2)',cursor:'pointer'}}>
+          <input type="checkbox" checked={verFinalizados} onChange={e=>setVerFinalizados(e.target.checked)} style={{width:'auto'}}/> Mostrar finalizados
+        </label>
+        <div style={{marginLeft:'auto',display:'flex',gap:10,flexWrap:'wrap',fontSize:11,color:'var(--text2)'}}>
+          {RESPONSABLES.map(r=><span key={r} style={{display:'flex',alignItems:'center',gap:4}}><span style={{width:10,height:10,borderRadius:3,background:colorPersona(r).c}}/>{r}</span>)}
+          <span style={{display:'flex',alignItems:'center',gap:4}}><span style={{width:10,height:10,borderRadius:3,border:'2px solid #e03c3c'}}/>Vencida</span>
+        </div>
+      </div>
+
+      <div style={{...S.card,padding:0,overflow:'auto',maxHeight:'calc(100vh - 260px)'}}>
+        <div style={{display:'grid',gridTemplateColumns:`${COL_IZQ}px ${ancho}px`,minWidth:COL_IZQ+ancho}}>
+          {/* Encabezado */}
+          <div style={{position:'sticky',top:0,left:0,zIndex:4,background:'var(--bg3)',borderBottom:'1px solid var(--border2)',borderRight:'1px solid var(--border2)',padding:'8px 12px',fontSize:11,fontWeight:800,color:'var(--text3)',textTransform:'uppercase',display:'flex',alignItems:'flex-end'}}>Proyecto / actividad</div>
+          <div style={{position:'sticky',top:0,zIndex:3,background:'var(--bg3)',borderBottom:'1px solid var(--border2)',height:46}}>
+            <div style={{position:'relative',height:22}}>
+              {meses.map(m=><div key={'m'+m.getTime()} style={{position:'absolute',left:xDe(m),top:4,fontSize:11,fontWeight:800,color:'var(--text)',whiteSpace:'nowrap',paddingLeft:4,borderLeft:'1px solid var(--border2)'}}>{m.toLocaleDateString('es-CO',{month:'long',year:'numeric'})}</div>)}
+            </div>
+            <LineaHoy etiqueta/>
+            <div style={{position:'relative',height:24}}>
+              {semanas.map(w=><div key={'w'+w.getTime()} style={{position:'absolute',left:xDe(w),top:4,fontSize:10,color:'var(--text3)',whiteSpace:'nowrap',paddingLeft:3,borderLeft:'1px solid var(--border)'}}>{escala==='semanas'?w.toLocaleDateString('es-CO',{day:'numeric',month:'short'}):w.getDate()}</div>)}
+            </div>
+          </div>
+
+          {filas.map(({p,subs,ini,fin,pct,personas})=>{
+            const abierto = !cerrados[p.id]
+            const est = ESTADO_PROY[p.estado]||ESTADO_PROY['Pendiente']
+            const filasProyecto = [
+              <Fragment key={'p'+p.id}>
+                <div onClick={()=>setCerrados(c=>({...c,[p.id]:!c[p.id]}))} style={{position:'sticky',left:0,zIndex:2,background:'#f8fafc',borderRight:'1px solid var(--border2)',borderTop:'1px solid var(--border2)',padding:'0 12px',height:ALTO,display:'flex',alignItems:'center',gap:8,cursor:'pointer'}}>
+                  <span style={{fontSize:10,color:'var(--text3)',width:10}}>{subs.length?(abierto?'▾':'▸'):''}</span>
+                  <span style={{fontWeight:800,fontSize:12.5,color:'var(--text)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}}>{p.nombre}</span>
+                  <span style={{display:'flex',gap:2}}>{personas.slice(0,4).map(n=><span key={n} title={n} style={{width:16,height:16,borderRadius:'50%',background:colorPersona(n).c,color:'#fff',fontSize:9,fontWeight:800,display:'grid',placeItems:'center'}}>{n.charAt(0)}</span>)}</span>
+                </div>
+                <div style={{position:'relative',height:ALTO,background:'#f8fafc',borderTop:'1px solid var(--border2)'}}>
+                  <LineaHoy/>
+                  <div title={`${p.nombre} · ${pct}% · ${ini.toLocaleDateString('es-CO')} → ${fin.toLocaleDateString('es-CO')}`} style={{position:'absolute',zIndex:2,top:9,left:xDe(ini),width:anchoDe({ini,fin}),height:ALTO-18,borderRadius:8,background:'#e2e8f0',overflow:'hidden',border:'1px solid '+est.color}}>
+                    <div style={{width:pct+'%',height:'100%',background:est.color,opacity:.55}}/>
+                    <span style={{position:'absolute',left:6,top:1,fontSize:10,fontWeight:800,color:'#0f172a'}}>{pct}%</span>
+                  </div>
+                </div>
+              </Fragment>
+            ]
+            if(abierto) subs.forEach(s=>filasProyecto.push(
+              <Fragment key={'s'+p.id+'_'+s.id}>
+                <div style={{position:'sticky',left:0,zIndex:2,background:'#fff',borderRight:'1px solid var(--border2)',borderTop:'1px solid var(--border)',padding:'0 12px 0 30px',height:ALTO,display:'flex',alignItems:'center',gap:6}}>
+                  <span style={{width:7,height:7,borderRadius:'50%',background:colorPersona(s.responsable).c,flexShrink:0}}/>
+                  <span style={{fontSize:12,color:'var(--text)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,textDecoration:s.estado==='Finalizada'?'line-through':'none',fontWeight:normalizarNombreResponsable(s.responsable)===yo?700:400}}>{s.nombre}</span>
+                </div>
+                <div style={{position:'relative',height:ALTO,borderTop:'1px solid var(--border)'}}>
+                  <LineaHoy/>
+                  <BarraActividad s={s} p={p}/>
+                </div>
+              </Fragment>
+            ))
+            return filasProyecto
+          })}
+        </div>
+      </div>
+      <div style={{fontSize:11,color:'var(--text3)'}}>Cada barra va de la fecha de inicio (o de creación) a la fecha de entrega. Las de borde negro son tuyas; con borde rojo, vencidas. Haz clic en un proyecto para plegar sus actividades.</div>
+    </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════
+// PARRILLAS DE CONTENIDO (HTML subido por el equipo, visible para todos)
+// Se guardan en Google Drive a través del Apps Script central.
+// ═══════════════════════════════════════════════════════
+const urlApiCentral = () => SHEETS_CONFIG.distribucion.url
+
+const apiParrillas = {
+  async listar() {
+    const r = await fetch(`${urlApiCentral()}?accion=parrillas_listar&t=${Date.now()}`)
+    const j = await r.json(); if(!j.ok) throw new Error(j.error||'No se pudo leer'); return j.parrillas||[]
+  },
+  async obtener(id) {
+    const r = await fetch(`${urlApiCentral()}?accion=parrilla_obtener&id=${encodeURIComponent(id)}&t=${Date.now()}`)
+    const j = await r.json(); if(!j.ok) throw new Error(j.error||'No se pudo abrir'); return j
+  },
+  async enviar(body) {
+    const r = await fetch(urlApiCentral(), { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body) })
+    const j = await r.json(); if(!j.ok) throw new Error(j.error||'No se pudo guardar'); return j
+  },
+}
+
+// Claves que NO se comparten con el equipo (por ejemplo la API Key de Gemini de cada persona).
+const esClavePrivada = k => /api.?key/i.test(String(k))
+const CLAVE_PRIVADO_PARRILLA = 'proli_parrilla_privado'
+
+// Prepara el HTML: su "localStorage" pasa a ser un almacén que PROLI sincroniza con Drive.
+function prepararParrillaHTML(html, datos, privado) {
+  const semilla = JSON.stringify({ ...(datos||{}), ...(privado||{}) }).replace(/</g,'\\u003c')
+  const puente = `<script>(function(){
+  var d=${semilla};
+  function avisar(){var pub={},priv={};Object.keys(d).forEach(function(k){(/api.?key/i.test(k)?priv:pub)[k]=d[k]});parent.postMessage({proliParrilla:true,datos:pub,privado:priv},'*')}
+  window.__PROLI_STORE__={getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[k]=String(v);avisar()},removeItem:function(k){delete d[k];avisar()},clear:function(){d={};avisar()},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}};
+})();<\/script>`
+  // Solo dentro de los <script> de la parrilla: localStorage → almacén de PROLI
+  const conPuente = String(html).replace(/<script(\b[^>]*)>([\s\S]*?)<\/script>/gi, (m,attrs,code)=>`<script${attrs}>${code.replace(/\blocalStorage\b/g,'__PROLI_STORE__')}</script>`)
+  if(/<head[^>]*>/i.test(conPuente)) return conPuente.replace(/<head[^>]*>/i, m=>m+puente)
+  return puente + conPuente
+}
+
+function ParrillasContenido({ usuario }) {
+  const persona = nombrePersonaPorUsuario(usuario)
+  const puedeSubir = usuario?.rol==='colaborador' || usuario?.rol==='lider'
+  const [lista, setLista] = useState([])
+  const [cargandoLista, setCargandoLista] = useState(true)
+  const [activa, setActiva] = useState(null)        // {id,titulo,...}
+  const [contenido, setContenido] = useState(null)  // {html, datos}
+  const [cargando, setCargando] = useState(false)
+  const [estadoGuardado, setEstadoGuardado] = useState('')
+  const [modal, setModal] = useState(null)          // {modo:'nueva'|'reemplazar'}
+  const [form, setForm] = useState({ titulo:'', persona:'', html:'', archivo:'' })
+  const [subiendo, setSubiendo] = useState(false)
+  const [error, setError] = useState('')
+  const iframeRef = useRef(null)
+  const pendiente = useRef(null)
+  const temporizador = useRef(null)
+
+  const leerPrivado = () => { try { return JSON.parse(localStorage.getItem(CLAVE_PRIVADO_PARRILLA)||'{}') } catch { return {} } }
+
+  const cargarLista = async (seleccionarId) => {
+    setCargandoLista(true); setError('')
+    try {
+      const l = await apiParrillas.listar()
+      setLista(l)
+      const elegir = l.find(x=>x.id===seleccionarId) || l.find(x=>activa&&x.id===activa.id) || l[0] || null
+      if(elegir && (!activa || elegir.id!==activa.id || seleccionarId)) abrir(elegir)
+      if(!elegir) { setActiva(null); setContenido(null) }
+    } catch(e) { setError('No se pudo cargar la lista de parrillas. Revisa que el Apps Script esté actualizado.') }
+    finally { setCargandoLista(false) }
+  }
+  useEffect(()=>{ cargarLista() },[])
+
+  const abrir = async (p) => {
+    await guardarAhora()
+    setActiva(p); setCargando(true); setContenido(null); setEstadoGuardado('')
+    try { const r = await apiParrillas.obtener(p.id); setContenido({html:r.html, datos:r.datos||{}}) }
+    catch(e) { setError('No se pudo abrir la parrilla.') }
+    finally { setCargando(false) }
+  }
+
+  const guardarAhora = async () => {
+    clearTimeout(temporizador.current)
+    const p = pendiente.current
+    if(!p) return
+    pendiente.current = null
+    setEstadoGuardado('Guardando…')
+    try { await apiParrillas.enviar({accion:'parrilla_datos', id:p.id, datos:p.datos, autor:persona}); setEstadoGuardado('Cambios guardados ✓') }
+    catch { setEstadoGuardado('No se pudo guardar. Intenta de nuevo.'); pendiente.current = p }
+  }
+
+  // Cambios hechos dentro de la parrilla → se guardan para todo el equipo
+  useEffect(()=>{
+    const onMsg = ev => {
+      if(!iframeRef.current || ev.source!==iframeRef.current.contentWindow) return
+      const m = ev.data
+      if(!m || !m.proliParrilla || !activa) return
+      try { localStorage.setItem(CLAVE_PRIVADO_PARRILLA, JSON.stringify({...leerPrivado(), ...(m.privado||{})})) } catch {}
+      pendiente.current = { id:activa.id, datos:m.datos }
+      setEstadoGuardado('Cambios sin guardar…')
+      clearTimeout(temporizador.current)
+      temporizador.current = setTimeout(guardarAhora, 1500)
+    }
+    window.addEventListener('message', onMsg)
+    return ()=>window.removeEventListener('message', onMsg)
+  },[activa?.id])
+  useEffect(()=>()=>{ guardarAhora() },[])
+
+  const srcDoc = useMemo(()=> contenido ? prepararParrillaHTML(contenido.html, contenido.datos, leerPrivado()) : '', [contenido])
+
+  const elegirArchivo = e => {
+    const f = e.target.files?.[0]; if(!f) return
+    const lector = new FileReader()
+    lector.onload = () => setForm(x=>({...x, html:String(lector.result||''), archivo:f.name, titulo:x.titulo || f.name.replace(/\.html?$/i,'').replace(/[_-]+/g,' ')}))
+    lector.readAsText(f)
+  }
+
+  const subir = async () => {
+    if(!form.html || !/<html|<body|<script|<div/i.test(form.html)) { alert('Selecciona un archivo .html válido.'); return }
+    if(!form.titulo.trim()) { alert('Ponle un nombre a la parrilla.'); return }
+    setSubiendo(true)
+    try {
+      const r = await apiParrillas.enviar({
+        accion:'parrilla_guardar',
+        id: modal?.modo==='reemplazar' ? activa?.id : undefined,
+        titulo: form.titulo.trim(), persona: form.persona || persona, html: form.html, autor: persona,
+      })
+      setModal(null); setForm({titulo:'',persona:'',html:'',archivo:''})
+      await cargarLista(r.id)
+    } catch(e) { alert('No se pudo subir la parrilla: '+e.message) }
+    finally { setSubiendo(false) }
+  }
+
+  const eliminar = async () => {
+    if(!activa || !window.confirm(`¿Eliminar la parrilla "${activa.titulo}" para todo el equipo?`)) return
+    try { await apiParrillas.enviar({accion:'parrilla_eliminar', id:activa.id, autor:persona}); setActiva(null); setContenido(null); cargarLista() }
+    catch(e) { alert('No se pudo eliminar: '+e.message) }
+  }
+
+  const fmt = f => f ? new Date(f).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : ''
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',gap:14}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        <div>
+          <h2 style={{fontSize:20,margin:0}}>Parrillas de contenido</h2>
+          <div style={{fontSize:12,color:'var(--text3)',marginTop:4}}>Las ve todo el equipo. Lo que se edite dentro de la parrilla se guarda para todos.</div>
+        </div>
+        <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+          {estadoGuardado&&<span style={{fontSize:12,fontWeight:700,color:estadoGuardado.includes('✓')?'#16a25a':estadoGuardado.startsWith('No')?'#e03c3c':'var(--text3)'}}>{estadoGuardado}</span>}
+          <button onClick={()=>cargarLista()} style={S.btn('var(--bg3)','var(--text2)')}>{cargandoLista?'Cargando…':'↻ Actualizar'}</button>
+          {puedeSubir&&<button onClick={()=>{setForm({titulo:'',persona,html:'',archivo:''});setModal({modo:'nueva'})}} style={S.btn('var(--accent)','#fff')}><PlusCircle size={15}/> Subir parrilla (HTML)</button>}
+        </div>
+      </div>
+
+      {error&&<div style={{...S.card,padding:12,color:'#b91c1c',fontSize:13}}>{error}</div>}
+
+      {lista.length>0&&(
+        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+          {lista.map(p=>{
+            const sel = activa?.id===p.id
+            const c = colorPersona(p.persona)
+            return (
+              <button key={p.id} onClick={()=>abrir(p)} style={{border:'1px solid '+(sel?c.c:'var(--border)'),background:sel?c.bg:'var(--bg2, #fff)',borderRadius:12,padding:'9px 14px',cursor:'pointer',textAlign:'left',fontFamily:'var(--font)'}}>
+                <div style={{fontSize:13,fontWeight:800,color:'var(--text)'}}>{p.titulo}</div>
+                <div style={{fontSize:11,color:'var(--text3)',marginTop:2}}><span style={{color:c.c,fontWeight:700}}>{p.persona||'—'}</span> · actualizada {fmt(p.actualizado)}{p.actualizadoPor?` por ${p.actualizadoPor}`:''}</div>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {!cargandoLista&&lista.length===0&&!error&&(
+        <div style={{...S.card,padding:44,textAlign:'center',color:'var(--text3)'}}>
+          <div style={{fontSize:32,marginBottom:8}}>🗓️</div>
+          <div style={{fontWeight:700,color:'var(--text)',marginBottom:4}}>Todavía no hay parrillas</div>
+          <div style={{fontSize:13}}>{puedeSubir?'Sube la primera con "Subir parrilla (HTML)".':'Cuando Camilo o Brayan suban una, aparecerá aquí.'}</div>
+        </div>
+      )}
+
+      {activa&&(
+        <div style={{...S.card,padding:0,overflow:'hidden'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,padding:'10px 14px',borderBottom:'1px solid var(--border)',flexWrap:'wrap'}}>
+            <div style={{fontSize:13,fontWeight:800}}>{activa.titulo} <span style={{fontWeight:500,color:'var(--text3)'}}>· {activa.persona}</span></div>
+            <div style={{display:'flex',gap:6}}>
+              <button onClick={guardarAhora} style={{...S.btn('var(--bg3)','var(--text2)'),fontSize:12,padding:'6px 10px'}}>💾 Guardar ahora</button>
+              {puedeSubir&&<button onClick={()=>{setForm({titulo:activa.titulo,persona:activa.persona,html:'',archivo:''});setModal({modo:'reemplazar'})}} style={{...S.btn('var(--bg3)','var(--text2)'),fontSize:12,padding:'6px 10px'}}>⤴ Cambiar diseño (HTML)</button>}
+              {puedeSubir&&<button onClick={eliminar} style={{...S.btn('var(--bg3)','#b91c1c'),fontSize:12,padding:'6px 10px'}}><Trash2 size={13}/></button>}
+            </div>
+          </div>
+          {cargando||!contenido
+            ? <div style={{padding:60,textAlign:'center',color:'var(--text3)'}}>Cargando parrilla…</div>
+            : <iframe ref={iframeRef} title={activa.titulo} srcDoc={srcDoc}
+                sandbox="allow-scripts allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox allow-forms"
+                style={{width:'100%',height:'calc(100vh - 240px)',minHeight:620,border:'none',display:'block',background:'#fff'}}/>}
+        </div>
+      )}
+
+      {modal&&(
+        <Modal title={modal.modo==='reemplazar'?'Cambiar el diseño de la parrilla':'Subir parrilla de contenido'} onClose={()=>!subiendo&&setModal(null)}>
+          <div style={{display:'flex',flexDirection:'column',gap:14}}>
+            <Field label="Archivo HTML *">
+              <input type="file" accept=".html,.htm,text/html" onChange={elegirArchivo}/>
+            </Field>
+            {form.archivo&&<div style={{fontSize:12,color:'#16a25a',fontWeight:700}}>✓ {form.archivo} ({Math.round(form.html.length/1024)} KB)</div>}
+            <Field label="Nombre de la parrilla *"><input value={form.titulo} onChange={e=>setForm({...form,titulo:e.target.value})} placeholder="Ej. Parrilla Gulf 2027"/></Field>
+            <Field label="Responsable">
+              <select value={form.persona} onChange={e=>setForm({...form,persona:e.target.value})}>
+                {RESPONSABLES.map(r=><option key={r}>{r}</option>)}
+              </select>
+            </Field>
+            {modal.modo==='reemplazar'&&<div style={{fontSize:12,color:'var(--text3)'}}>Se cambia el diseño (HTML). Las piezas e ideas que ya están guardadas se conservan.</div>}
+            <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
+              <button onClick={()=>setModal(null)} disabled={subiendo} style={S.btn('var(--bg3)','var(--text2)')}>Cancelar</button>
+              <button onClick={subir} disabled={subiendo} style={S.btn('var(--accent)','#fff')}>{subiendo?'Subiendo…':'Subir'}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════
+// RESUMEN DEL MES (PDF) — inversión, ventas, presupuesto y actividades
+// Pensado para enviar al equipo comercial o pasárselo a Claude.
+// ═══════════════════════════════════════════════════════
+const UNIDADES_RESUMEN = [
+  {id:'industria', nombre:'Industria'},
+  {id:'distribucion', nombre:'Distribución'},
+  {id:'zonas', nombre:'Zonas Directas'},
+  {id:'mercadeoGeneral', nombre:'Mercadeo General'},
+]
+const escHTML = v => String(v??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+
+function agruparSuma(lista, clave, valor) {
+  const m = new Map()
+  lista.forEach(x=>{ const k = (typeof clave==='function'?clave(x):x[clave]) || 'Sin dato'; m.set(k,(m.get(k)||0)+valor(x)) })
+  return [...m.entries()].sort((a,b)=>b[1]-a[1])
+}
+
+function calcularResumenMes({ unidades, central, mes, anio, persona }) {
+  const delMes = x => normMes(x.mes)===normMes(mes) && Number(x.anio)===Number(anio)
+  const inversiones = unidades.flatMap(u=>(u.inversiones||[]).filter(delMes).map(x=>({...x,__unidad:u._unidad})))
+  const ventas = unidades.flatMap(u=>(u.ventas||[]).filter(delMes).map(x=>({...x,__unidad:u._unidad})))
+  const presupuesto = unidades.reduce((a,u)=>a+(u.presupuestos||[]).filter(delMes).reduce((b,p)=>b+parseN(p.monto),0),0)
+  const gastos = unidades.flatMap(u=>(u.gastosPresupuesto||[]).filter(delMes).map(x=>({...x,__unidad:u._unidad})))
+
+  const iMes = MESES.findIndex(m=>normMes(m)===normMes(mes))
+  const finEnMes = x => { const d = parseFechaFlexible(x.fechaFinalizacion); return d && d.getMonth()===iMes && d.getFullYear()===Number(anio) }
+  const hecha = t => ['Finalizada','Listo'].includes(t?.estado)
+  const esDe = x => !persona || normalizarNombreResponsable(x.responsable)===normalizarNombreResponsable(persona)
+  const actividades = [
+    ...(central.tareasAsignadas||[]).filter(t=>hecha(t)&&finEnMes(t)&&esDe(t)).map(t=>({tipo:'Tarea asignada',nombre:recuperarNombre(t.nombre),responsable:t.responsable,fecha:t.fechaFinalizacion})),
+    ...(central.misTareas||[]).filter(t=>hecha(t)&&finEnMes(t)&&esDe(t)).map(t=>({tipo:'Tarea personal',nombre:recuperarNombre(t.nombre),responsable:t.responsable,fecha:t.fechaFinalizacion})),
+    ...subtareasDeData(central).filter(t=>hecha(t)&&finEnMes(t)&&esDe(t)).map(t=>({tipo:'Actividad de proyecto',nombre:t.nombre,proyecto:t.proyecto,responsable:t.responsable,fecha:t.fechaFinalizacion})),
+    ...(central.proyectos||[]).filter(p=>p.estado==='Finalizada'&&finEnMes(p)&&esDe(p)).map(p=>({tipo:'Proyecto cerrado',nombre:recuperarNombre(p.nombre),responsable:p.responsable,fecha:p.fechaFinalizacion})),
+  ]
+  const vistos = new Set()
+  const actividadesUnicas = actividades.filter(a=>{ const k=a.tipo+'|'+a.nombre+'|'+a.responsable; if(vistos.has(k)) return false; vistos.add(k); return true })
+
+  const totalInv = inversiones.reduce((a,x)=>a+parseN(x.inversion),0)
+  const totalGastos = gastos.reduce((a,x)=>a+parseN(x.valorFactura),0)
+  const totalVenta = ventas.reduce((a,x)=>a+parseN(x.ventaNeta),0)
+  const totalGal = ventas.reduce((a,x)=>a+parseN(x.galones),0)
+  return {
+    mes, anio, inversiones, ventas, gastos, presupuesto, actividades:actividadesUnicas,
+    totalInv, totalGastos, totalVenta, totalGal,
+    invPorUnidad: agruparSuma(inversiones,'__unidad',x=>parseN(x.inversion)),
+    invPorCliente: agruparSuma(inversiones,'distribuidor',x=>parseN(x.inversion)),
+    invPorTipo: agruparSuma(inversiones,x=>x.tipoPlan||x.concepto,x=>parseN(x.inversion)),
+    ventaPorCliente: agruparSuma(ventas,'distribuidor',x=>parseN(x.ventaNeta)),
+    actPorPersona: agruparSuma(actividadesUnicas,'responsable',()=>1),
+    actPorTipo: agruparSuma(actividadesUnicas,'tipo',()=>1),
+  }
+}
+
+function htmlResumenMes(r, titulo) {
+  const pct = (a,b) => b>0 ? Math.round(a/b*100)+'%' : '—'
+  const kpi = (t,v,sub) => `<div class="kpi"><div class="kt">${t}</div><div class="kv">${v}</div>${sub?`<div class="ks">${sub}</div>`:''}</div>`
+  const tabla = (cab, filas, vacio) => filas.length
+    ? `<table><thead><tr>${cab.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${filas.map(f=>`<tr>${f.map((c,i)=>`<td${i>0&&typeof c==='string'&&/^\$|^\d/.test(c)?' class="n"':''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+    : `<div class="vacio">${vacio}</div>`
+  const barras = (lista, fmt) => { const max = Math.max(1,...lista.map(x=>x[1])); return lista.slice(0,8).map(([k,v])=>`<div class="bar"><span class="bl">${escHTML(k)}</span><span class="bt"><span style="width:${Math.max(2,v/max*100)}%"></span></span><span class="bv">${fmt(v)}</span></div>`).join('') || '<div class="vacio">Sin datos</div>' }
+  const roi = r.totalInv>0 && r.totalVenta>0 ? (r.totalVenta/r.totalInv).toFixed(1)+'x' : '—'
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${escHTML(titulo)}</title>
+<style>
+*{box-sizing:border-box}body{font-family:Segoe UI,Arial,sans-serif;color:#10234f;margin:0;background:#fff;font-size:12px}
+.pag{max-width:900px;margin:0 auto;padding:28px 32px}
+.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px solid #f37021;padding-bottom:12px;margin-bottom:18px}
+h1{font-size:22px;margin:0}.sub{color:#64748b;font-size:12px;margin-top:4px}.marca{font-weight:800;color:#2457d6;font-size:13px;text-align:right}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}
+.kpi{border:1px solid #e2e8f0;border-radius:10px;padding:12px;border-top:4px solid #2457d6}.kpi:nth-child(2){border-top-color:#f37021}.kpi:nth-child(3){border-top-color:#0d9488}.kpi:nth-child(4){border-top-color:#10234f}
+.kt{font-size:10px;text-transform:uppercase;color:#64748b;font-weight:700;letter-spacing:.04em}.kv{font-size:19px;font-weight:800;margin-top:4px}.ks{font-size:10.5px;color:#64748b;margin-top:2px}
+h2{font-size:14px;margin:20px 0 8px;padding-left:8px;border-left:4px solid #f37021}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+table{width:100%;border-collapse:collapse;font-size:11px}th{background:#10234f;color:#fff;text-align:left;padding:6px 8px;font-weight:600}td{padding:5px 8px;border-bottom:1px solid #eef2f7}td.n{text-align:right;white-space:nowrap}tr:nth-child(even) td{background:#f8fafc}
+.bar{display:grid;grid-template-columns:150px 1fr 110px;gap:8px;align-items:center;margin:5px 0}.bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bt{background:#eef2f7;border-radius:4px;height:10px;display:block}.bt span{display:block;height:100%;background:#2457d6;border-radius:4px}.bv{text-align:right;font-weight:700}
+.vacio{color:#94a3b8;font-style:italic;padding:8px 0}
+.nota{margin-top:22px;font-size:10px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:8px}
+@media print{.pag{padding:0}@page{margin:14mm}h2{break-after:avoid}table,.bar{break-inside:avoid}}
+</style></head><body><div class="pag">
+<div class="top"><div><h1>${escHTML(titulo)}</h1><div class="sub">Resumen de ${escHTML(r.mes)} ${escHTML(r.anio)} · generado el ${new Date().toLocaleDateString('es-CO',{day:'numeric',month:'long',year:'numeric'})}</div></div><div class="marca">PROLI · Marketing<br><span style="color:#f37021">Gulf Colombia</span></div></div>
+<div class="kpis">
+${kpi('Inversión del mes',cop(r.totalInv),`${r.inversiones.length} registros`)}
+${kpi('Gasto de presupuesto',cop(r.totalGastos),r.presupuesto?`${pct(r.totalGastos,r.presupuesto)} de ${cop(r.presupuesto)}`:'Sin presupuesto cargado')}
+${kpi('Venta neta',cop(r.totalVenta),`${num(r.totalGal)} galones · venta/inversión ${roi}`)}
+${kpi('Actividades realizadas',num(r.actividades.length),r.actPorTipo.map(([k,v])=>`${v} ${k.toLowerCase()}`).join(' · ')||'—')}
+</div>
+<div class="dos">
+<div><h2>Inversión por unidad</h2>${barras(r.invPorUnidad,cop)}</div>
+<div><h2>Inversión por tipo de plan</h2>${barras(r.invPorTipo,cop)}</div>
+</div>
+<h2>Inversión por cliente / distribuidor</h2>
+${tabla(['Cliente','Inversión','% del total'], r.invPorCliente.map(([k,v])=>[escHTML(k),cop(v),pct(v,r.totalInv)]), 'No hay inversiones registradas en este mes.')}
+<h2>Detalle de inversiones</h2>
+${tabla(['Unidad','Cliente','Tipo de plan','Concepto','Inversión'], r.inversiones.map(x=>[escHTML(x.__unidad),escHTML(x.distribuidor),escHTML(x.tipoPlan),escHTML(x.concepto),cop(parseN(x.inversion))]), 'Sin detalle.')}
+<h2>Ventas por cliente</h2>
+${tabla(['Cliente','Galones','Venta neta'], agruparSuma(r.ventas,'distribuidor',x=>parseN(x.ventaNeta)).map(([k,v])=>[escHTML(k),num(r.ventas.filter(x=>(x.distribuidor||'Sin dato')===k).reduce((a,x)=>a+parseN(x.galones),0)),cop(v)]), 'No hay ventas registradas en este mes.')}
+<h2>Actividades realizadas por persona</h2>
+${barras(r.actPorPersona,v=>v+' act.')}
+<h2>Lista de actividades realizadas</h2>
+${tabla(['Actividad','Tipo','Responsable','Finalizada'], r.actividades.map(a=>[escHTML(a.nombre)+(a.proyecto?`<div style="color:#64748b;font-size:10px">${escHTML(a.proyecto)}</div>`:''),escHTML(a.tipo),escHTML(a.responsable),escHTML(String(a.fecha||'').split(',')[0])]), 'No hay actividades finalizadas en este mes.')}
+<div class="nota">Datos tomados de PROLI Marketing 360 (Google Sheets) al momento de generar este resumen.</div>
+</div></body></html>`
+}
+
+function textoResumenMes(r, titulo) {
+  const l = []
+  l.push(`${titulo} — ${r.mes} ${r.anio}`)
+  l.push(`Inversión total: ${cop(r.totalInv)} (${r.inversiones.length} registros)`)
+  l.push(`Gasto de presupuesto: ${cop(r.totalGastos)}${r.presupuesto?` de ${cop(r.presupuesto)} presupuestados`:''}`)
+  l.push(`Venta neta: ${cop(r.totalVenta)} · ${num(r.totalGal)} galones`)
+  l.push(`Actividades realizadas: ${r.actividades.length}`)
+  l.push('', 'Inversión por unidad:', ...r.invPorUnidad.map(([k,v])=>`- ${k}: ${cop(v)}`))
+  l.push('', 'Inversión por cliente:', ...r.invPorCliente.map(([k,v])=>`- ${k}: ${cop(v)}`))
+  l.push('', 'Inversión por tipo de plan:', ...r.invPorTipo.map(([k,v])=>`- ${k}: ${cop(v)}`))
+  l.push('', 'Actividades por persona:', ...r.actPorPersona.map(([k,v])=>`- ${k}: ${v}`))
+  l.push('', 'Actividades realizadas:', ...r.actividades.map(a=>`- ${a.nombre}${a.proyecto?` (${a.proyecto})`:''} · ${a.responsable||''} · ${a.tipo}`))
+  return l.join('\n')
+}
+
+function ResumenMensual({ usuario }) {
+  const verTodo = usuario?.rol==='lider' || usuario?.rol==='mercadeo'
+  const hoy = new Date()
+  const [mes, setMes] = useState(MESES[hoy.getMonth()])
+  const [anio, setAnio] = useState(hoy.getFullYear())
+  const [datos, setDatos] = useState(null)
+  const [cargando, setCargando] = useState(true)
+  const [copiado, setCopiado] = useState(false)
+
+  const cargar = async () => {
+    setCargando(true)
+    const unidades = verTodo ? UNIDADES_RESUMEN : UNIDADES_RESUMEN.filter(u=>u.id===usuario?.id)
+    const [central, ...res] = await Promise.all([
+      cargarDesdeSheets('distribucion').catch(()=>null),
+      ...unidades.map(u=>cargarDesdeSheets(u.id).catch(()=>null)),
+    ])
+    setDatos({ central: central||{}, unidades: res.map((d,i)=>({...(d||{}),_unidad:unidades[i].nombre})) })
+    setCargando(false)
+  }
+  useEffect(()=>{ cargar() },[])
+
+  const titulo = verTodo ? 'Resumen del mes · Equipo de Marketing' : `Resumen del mes · ${usuario?.nombre||''}`
+  const r = datos ? calcularResumenMes({ ...datos, mes, anio, persona: verTodo ? '' : nombrePersonaPorUsuario(usuario) }) : null
+  const html = r ? htmlResumenMes(r, titulo) : ''
+
+  const descargarPDF = () => {
+    const w = window.open('', '_blank')
+    if(!w) { alert('Permite las ventanas emergentes para descargar el PDF.'); return }
+    w.document.open()
+    w.document.write(html.replace('</body>','<script>setTimeout(function(){window.print()},400)<\/script></body>'))
+    w.document.close()
+  }
+  const copiarTexto = async () => {
+    try { await navigator.clipboard.writeText(textoResumenMes(r, titulo)); setCopiado(true); setTimeout(()=>setCopiado(false),2500) }
+    catch { alert('No se pudo copiar. Usa el PDF.') }
+  }
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',gap:14}}>
+      <div>
+        <h2 style={{fontSize:20,margin:0}}>Resumen del mes</h2>
+        <div style={{fontSize:12,color:'var(--text3)',marginTop:4}}>Inversión, presupuesto, ventas y actividades del mes. Descárgalo en PDF para enviarlo al equipo comercial.</div>
+      </div>
+      <div style={{...S.card,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',padding:14}}>
+        <select value={mes} onChange={e=>setMes(e.target.value)} style={{width:'auto'}}>{MESES.map(m=><option key={m}>{m}</option>)}</select>
+        <select value={anio} onChange={e=>setAnio(Number(e.target.value))} style={{width:'auto'}}>{[hoy.getFullYear()-1,hoy.getFullYear(),hoy.getFullYear()+1].map(a=><option key={a} value={a}>{a}</option>)}</select>
+        <button onClick={cargar} style={S.btn('var(--bg3)','var(--text2)')}>{cargando?'Cargando…':'↻ Actualizar datos'}</button>
+        <div style={{marginLeft:'auto',display:'flex',gap:8,flexWrap:'wrap'}}>
+          <button disabled={!r} onClick={copiarTexto} style={S.btn('var(--bg3)','var(--text2)')}>{copiado?'✓ Copiado':'📋 Copiar en texto'}</button>
+          <button disabled={!r} onClick={descargarPDF} style={S.btn('#f37021','#fff')}><Download size={15}/> Descargar PDF</button>
+        </div>
+      </div>
+      {r&&(
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
+          {[['Inversión',cop(r.totalInv),'#2457d6'],['Gasto presupuesto',cop(r.totalGastos),'#f37021'],['Venta neta',cop(r.totalVenta),'#0d9488'],['Actividades realizadas',num(r.actividades.length),'#10234f']].map(([t,v,c])=>(
+            <div key={t} style={{...S.card,padding:14,borderTop:'4px solid '+c}}>
+              <div style={{fontSize:11,color:'var(--text3)',fontWeight:700,textTransform:'uppercase'}}>{t}</div>
+              <div style={{fontSize:22,fontWeight:800,marginTop:4}}>{v}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      <div style={{...S.card,padding:0,overflow:'hidden'}}>
+        {cargando&&!r
+          ? <div style={{padding:50,textAlign:'center',color:'var(--text3)'}}>Cargando información del mes…</div>
+          : <iframe title="Vista previa del resumen" srcDoc={html} style={{width:'100%',height:'calc(100vh - 330px)',minHeight:560,border:'none',display:'block'}}/>}
+      </div>
+    </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════
+// SCRUM DE PROYECTOS: sprints de 2 semanas y tablero por estado
+// ═══════════════════════════════════════════════════════
+const SPRINT_DIAS = 14
+function primerLunesDelAnio(anio) { const d = new Date(anio,0,1); while(d.getDay()!==1) d.setDate(d.getDate()+1); return d }
+function sprintDeFecha(fecha) {
+  const f = new Date(fecha); f.setHours(0,0,0,0)
+  let anio = f.getFullYear()
+  let base = primerLunesDelAnio(anio)
+  if(f < base) { anio -= 1; base = primerLunesDelAnio(anio) }
+  const n = Math.floor((f-base)/86400000/SPRINT_DIAS)
+  const ini = new Date(base); ini.setDate(ini.getDate()+n*SPRINT_DIAS)
+  const fin = new Date(ini); fin.setDate(fin.getDate()+SPRINT_DIAS-1)
+  return { anio, numero:n+1, ini, fin, clave:`${anio}-${n+1}` }
+}
+const moverSprint = (sp, k) => { const d = new Date(sp.ini); d.setDate(d.getDate()+k*SPRINT_DIAS); return sprintDeFecha(d) }
+const isoDia = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+
+const COLUMNAS_SCRUM = [
+  { estado:'Pendiente',   titulo:'Por hacer',   emoji:'📋', color:'#b45309', bg:'#fffbeb' },
+  { estado:'En proceso',  titulo:'En proceso',  emoji:'⚙️', color:'#2457d6', bg:'#eff6ff' },
+  { estado:'En revisión', titulo:'En revisión', emoji:'👀', color:'#7c3aed', bg:'#f5f3ff' },
+  { estado:'Finalizada',  titulo:'Hecho',       emoji:'✅', color:'#16a25a', bg:'#f0fdf4' },
+]
+
+function ScrumProyectos({ proyectos, editables, personaActual, esLider, onEstado, onCambiar }) {
+  const hoy = new Date(); hoy.setHours(0,0,0,0)
+  const [sprint, setSprint] = useState(()=>sprintDeFecha(hoy))
+  const [filtroProyecto, setFiltroProyecto] = useState('')
+  const [filtroPersona, setFiltroPersona] = useState('')
+  const [arrastrando, setArrastrando] = useState(null)
+  const [sobre, setSobre] = useState(null)
+  const [verBacklog, setVerBacklog] = useState(true)
+  const yo = normalizarNombreResponsable(personaActual)
+  const actual = sprintDeFecha(hoy)
+  const esActual = sprint.clave===actual.clave
+
+  const todas = proyectos.filter(p=>!filtroProyecto || p.id===filtroProyecto).flatMap(p=>(p.subtareas||[]).map(s=>({...s,__pid:p.id,__proy:p.nombre})))
+    .filter(s=>s.estado!=='Cancelada')
+    .filter(s=>!filtroPersona || normalizarNombreResponsable(s.responsable)===normalizarNombreResponsable(filtroPersona))
+  const fechaDe = s => { const f = parseFechaFlexible(s.fechaEntrega); if(!f) return null; f.setHours(0,0,0,0); return f }
+  const hecha = s => s.estado==='Finalizada' || s.estado==='Listo'
+  const estadoCol = s => hecha(s) ? 'Finalizada' : (COLUMNAS_SCRUM.some(c=>c.estado===s.estado) ? s.estado : 'Pendiente')
+
+  // En el sprint: las que vencen dentro de él. En el sprint actual también entran las atrasadas sin terminar.
+  const enSprint = todas.filter(s=>{
+    const f = fechaDe(s)
+    if(!f) return false
+    if(f>=sprint.ini && f<=sprint.fin) {
+      if(hecha(s)) { const ff = parseFechaFlexible(s.fechaFinalizacion); return !ff || ff >= new Date(sprint.ini.getTime()-SPRINT_DIAS*86400000) }
+      return true
+    }
+    return esActual && f<sprint.ini && !hecha(s)
+  })
+  const backlog = todas.filter(s=>!hecha(s) && (!fechaDe(s) || fechaDe(s)>sprint.fin))
+    .sort((a,b)=>(fechaDe(a)||new Date(9e15))-(fechaDe(b)||new Date(9e15)))
+
+  const total = enSprint.length
+  const listas = enSprint.filter(hecha).length
+  const pct = total ? Math.round(listas/total*100) : 0
+  const diasRestantes = Math.max(0, Math.round((sprint.fin-hoy)/86400000)+1)
+  const diasTotales = SPRINT_DIAS
+  const pctTiempo = esActual ? Math.round((diasTotales-diasRestantes)/diasTotales*100) : (sprint.fin<hoy?100:0)
+  const ritmo = !esActual ? null : pct >= pctTiempo ? {t:'Vamos al día 👍',c:'#16a25a'} : pct >= pctTiempo-20 ? {t:'Un poco atrasados',c:'#d97706'} : {t:'Hay que acelerar',c:'#dc2626'}
+  const fmt = d => d.toLocaleDateString('es-CO',{day:'numeric',month:'short'})
+  const puedeMover = s => editables.has(s.__pid)
+
+  const soltar = col => {
+    const s = arrastrando; setArrastrando(null); setSobre(null)
+    if(!s || estadoCol(s)===col) return
+    onEstado(s.__pid, s.id, col)
+  }
+
+  const Tarjeta = ({ s }) => {
+    const f = fechaDe(s)
+    const atrasada = !hecha(s) && f && f<hoy
+    const arrastrada = esActual && f && f<sprint.ini && !hecha(s)
+    const c = colorPersona(s.responsable)
+    const mia = normalizarNombreResponsable(s.responsable)===yo
+    const movible = puedeMover(s)
+    const i = COLUMNAS_SCRUM.findIndex(x=>x.estado===estadoCol(s))
+    return (
+      <div draggable={movible} onDragStart={()=>setArrastrando(s)} onDragEnd={()=>{setArrastrando(null);setSobre(null)}}
+        style={{background:'#fff',borderRadius:10,padding:'9px 10px',border:'1px solid var(--border)',borderLeft:`4px solid ${c.c}`,boxShadow:'0 1px 3px rgba(15,23,42,.06)',
+          cursor:movible?'grab':'default',opacity:arrastrando&&arrastrando.id===s.id?.4:1,outline:mia?'1.5px solid #10234f22':'none'}}>
+        <div style={{fontSize:12.5,fontWeight:700,color:hecha(s)?'#64748b':'var(--text)',textDecoration:hecha(s)?'line-through':'none',lineHeight:1.3}}>{s.nombre}</div>
+        <div style={{fontSize:10.5,color:'var(--text3)',marginTop:3,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>🗂️ {s.__proy}</div>
+        <div style={{display:'flex',alignItems:'center',gap:6,marginTop:7}}>
+          <span title={s.responsable} style={{width:20,height:20,borderRadius:'50%',background:c.c,color:'#fff',fontSize:10,fontWeight:800,display:'grid',placeItems:'center'}}>{(s.responsable||'?').charAt(0)}</span>
+          <span style={{fontSize:11,color:'var(--text2)',fontWeight:600}}>{s.responsable||'Sin responsable'}</span>
+          {f&&<span style={{marginLeft:'auto',fontSize:10.5,fontWeight:700,color:atrasada?'#dc2626':'var(--text3)'}}>{atrasada?'⏰ ':''}{fmt(f)}</span>}
+        </div>
+        {arrastrada&&<div style={{fontSize:10,fontWeight:700,color:'#b45309',background:'#fef3c7',borderRadius:6,padding:'2px 6px',marginTop:6,display:'inline-block'}}>Viene de un sprint anterior</div>}
+        {movible&&(
+          <div style={{display:'flex',gap:4,marginTop:7}}>
+            {i>0&&<button onClick={()=>onEstado(s.__pid,s.id,COLUMNAS_SCRUM[i-1].estado)} style={{flex:1,border:'1px solid var(--border)',background:'var(--bg3)',borderRadius:6,fontSize:10.5,cursor:'pointer',padding:'3px 0',fontFamily:'var(--font)',color:'var(--text2)'}}>← {COLUMNAS_SCRUM[i-1].titulo}</button>}
+            {i<COLUMNAS_SCRUM.length-1&&<button onClick={()=>onEstado(s.__pid,s.id,COLUMNAS_SCRUM[i+1].estado)} style={{flex:1,border:'none',background:COLUMNAS_SCRUM[i+1].color,color:'#fff',borderRadius:6,fontSize:10.5,fontWeight:700,cursor:'pointer',padding:'3px 0',fontFamily:'var(--font)'}}>{COLUMNAS_SCRUM[i+1].titulo} →</button>}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const btnNav = {border:'1px solid var(--border)',background:'#fff',borderRadius:8,cursor:'pointer',padding:'6px 11px',fontSize:13,fontWeight:700,color:'var(--text2)',fontFamily:'var(--font)'}
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',gap:14}}>
+      {/* Encabezado del sprint */}
+      <div style={{...S.card,padding:16,display:'flex',flexDirection:'column',gap:12,background:'linear-gradient(120deg,#10234f 0%,#1e3a8a 100%)',color:'#fff',border:'none'}}>
+        <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+          <button onClick={()=>setSprint(sp=>moverSprint(sp,-1))} style={btnNav}>‹</button>
+          <button onClick={()=>setSprint(actual)} style={{...btnNav,fontSize:12}}>Sprint actual</button>
+          <button onClick={()=>setSprint(sp=>moverSprint(sp,1))} style={btnNav}>›</button>
+          <div style={{marginLeft:8}}>
+            <div style={{fontSize:20,fontWeight:800}}>🏃 Sprint {sprint.numero} · {sprint.anio} {esActual&&<span style={{fontSize:11,background:'#f37021',borderRadius:999,padding:'2px 9px',marginLeft:6,verticalAlign:'middle'}}>EN CURSO</span>}</div>
+            <div style={{fontSize:12,opacity:.8,marginTop:2}}>{fmt(sprint.ini)} – {fmt(sprint.fin)} · 2 semanas{esActual?` · quedan ${diasRestantes} ${diasRestantes===1?'día':'días'}`:''}</div>
+          </div>
+          <div style={{marginLeft:'auto',display:'flex',gap:18,alignItems:'center'}}>
+            {[['Actividades',total],['Hechas',listas],['Pendientes',total-listas]].map(([l,n])=>(
+              <div key={l} style={{textAlign:'center'}}><div style={{fontSize:22,fontWeight:800}}>{n}</div><div style={{fontSize:10.5,opacity:.75,textTransform:'uppercase',fontWeight:700}}>{l}</div></div>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div style={{display:'flex',justifyContent:'space-between',fontSize:11.5,marginBottom:5,opacity:.9}}>
+            <span>Avance del sprint: <strong>{pct}%</strong>{esActual?` · tiempo transcurrido ${pctTiempo}%`:''}</span>
+            {ritmo&&total>0&&<span style={{fontWeight:800,color:'#fff',background:ritmo.c,borderRadius:999,padding:'1px 10px'}}>{ritmo.t}</span>}
+          </div>
+          <div style={{position:'relative',height:10,background:'rgba(255,255,255,.18)',borderRadius:999,overflow:'hidden'}}>
+            <div style={{width:pct+'%',height:'100%',background:'#f37021',borderRadius:999}}/>
+            {esActual&&<div style={{position:'absolute',top:0,bottom:0,left:pctTiempo+'%',width:2,background:'#fff'}}/>}
+          </div>
+        </div>
+      </div>
+
+      {/* Filtros */}
+      <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+        <select value={filtroProyecto} onChange={e=>setFiltroProyecto(e.target.value)} style={{width:'auto',fontSize:12.5}}>
+          <option value="">Todos los proyectos</option>
+          {proyectos.filter(p=>p.estado!=='Finalizada').map(p=><option key={p.id} value={p.id}>{p.nombre}</option>)}
+        </select>
+        <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+          {['',...RESPONSABLES].map(r=>{
+            const sel = filtroPersona===r
+            const c = r?colorPersona(r):{c:'#10234f',bg:'#e2e8f0'}
+            return <button key={r||'todos'} onClick={()=>setFiltroPersona(r)} style={{border:`1.5px solid ${sel?c.c:'var(--border)'}`,background:sel?c.bg:'#fff',color:sel?c.c:'var(--text2)',borderRadius:999,padding:'5px 12px',fontSize:12,fontWeight:700,cursor:'pointer',fontFamily:'var(--font)'}}>{r||'Todo el equipo'}</button>
+          })}
+        </div>
+        <span style={{marginLeft:'auto',fontSize:11,color:'var(--text3)'}}>Arrastra las tarjetas o usa los botones para moverlas</span>
+      </div>
+
+      {/* Tablero */}
+      <div style={{overflowX:'auto'}}>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(4,minmax(220px,1fr))',gap:10,minWidth:920}}>
+          {COLUMNAS_SCRUM.map(col=>{
+            const items = enSprint.filter(s=>estadoCol(s)===col.estado).sort((a,b)=>(fechaDe(a)||0)-(fechaDe(b)||0))
+            const activa = sobre===col.estado && arrastrando
+            return (
+              <div key={col.estado} onDragOver={e=>{e.preventDefault();setSobre(col.estado)}} onDragLeave={()=>setSobre(null)} onDrop={e=>{e.preventDefault();soltar(col.estado)}}
+                style={{background:activa?`color-mix(in srgb, ${col.color} 14%, white)`:col.bg,borderRadius:14,padding:10,minHeight:360,border:activa?`2px dashed ${col.color}`:'2px solid transparent',transition:'background .15s'}}>
+                <div style={{display:'flex',alignItems:'center',gap:7,marginBottom:10,padding:'2px 4px'}}>
+                  <span>{col.emoji}</span>
+                  <span style={{fontSize:13,fontWeight:800,color:col.color}}>{col.titulo}</span>
+                  <span style={{fontSize:11,fontWeight:800,color:'#fff',background:col.color,borderRadius:999,padding:'1px 8px',marginLeft:'auto'}}>{items.length}</span>
+                </div>
+                <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                  {items.map(s=><Tarjeta key={s.__pid+'_'+s.id} s={s}/>)}
+                  {!items.length&&<div style={{fontSize:11.5,color:'#94a3b8',textAlign:'center',padding:'24px 6px',border:'1.5px dashed #cbd5e1',borderRadius:10}}>{arrastrando?'Suelta aquí':'Sin actividades'}</div>}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Backlog */}
+      <div style={{...S.card,padding:'12px 14px'}}>
+        <div onClick={()=>setVerBacklog(v=>!v)} style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer'}}>
+          <span>📦</span><span style={{fontSize:14,fontWeight:800}}>Backlog</span>
+          <span style={{fontSize:12,color:'var(--text3)'}}>{backlog.length} · actividades sin fecha o para sprints siguientes</span>
+          <span style={{fontSize:12,color:'var(--accent2)',marginLeft:'auto',fontWeight:600}}>{verBacklog?'Ocultar ▴':'Ver ▾'}</span>
+        </div>
+        {verBacklog&&(
+          backlog.length ? (
+            <div style={{display:'flex',flexDirection:'column',gap:6,marginTop:10}}>
+              {backlog.map(s=>{
+                const f = fechaDe(s); const c = colorPersona(s.responsable)
+                return (
+                  <div key={s.__pid+'_'+s.id} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 10px',borderRadius:10,background:'var(--bg3)'}}>
+                    <span style={{width:8,height:8,borderRadius:'50%',background:c.c,flexShrink:0}}/>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:12.5,fontWeight:700,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{s.nombre}</div>
+                      <div style={{fontSize:10.5,color:'var(--text3)'}}>🗂️ {s.__proy} · {s.responsable||'Sin responsable'} · {f?`Sprint ${sprintDeFecha(f).numero} (${fmt(f)})`:'Sin fecha'}</div>
+                    </div>
+                    {puedeMover(s)&&<button onClick={()=>onCambiar(s.__pid,s.id,{fechaEntrega:isoDia(sprint.fin)})} style={{...S.btn('#10234f','#fff'),fontSize:11.5,padding:'5px 10px',whiteSpace:'nowrap'}}>＋ Al Sprint {sprint.numero}</button>}
+                  </div>
+                )
+              })}
+            </div>
+          ) : <div style={{fontSize:12,color:'var(--text3)',marginTop:8}}>El backlog está vacío.</div>
+        )}
+      </div>
+      <div style={{fontSize:11,color:'var(--text3)'}}>Los sprints son de 2 semanas (de lunes a domingo de la semana siguiente). Cada actividad cae en el sprint de su fecha de entrega; "＋ Al Sprint" le pone como entrega el último día del sprint.</div>
+    </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════
+// GANTT DE UN PROYECTO (vista operativa por actividad)
+// ═══════════════════════════════════════════════════════
+const ESTADO_GANTT = {
+  'Pendiente':   { label:'Por hacer',   c:'#d97706', bg:'#fef3c7', avance:0 },
+  'En proceso':  { label:'En proceso',  c:'#2457d6', bg:'#dbeafe', avance:50 },
+  'En revisión': { label:'En revisión', c:'#7c3aed', bg:'#ede9fe', avance:80 },
+  'Finalizada':  { label:'Finalizada',  c:'#16a25a', bg:'#dcfce7', avance:100 },
+  'Cancelada':   { label:'Cancelada',   c:'#94a3b8', bg:'#f1f5f9', avance:0 },
+}
+const estadoGantt = e => ESTADO_GANTT[e==='Listo'?'Finalizada':e] || ESTADO_GANTT['Pendiente']
+
+function GanttProyecto({ proy, personaActual, onEditar, onEstado, onNueva }) {
+  const [filtroResp, setFiltroResp] = useState('')
+  const [filtroEstado, setFiltroEstado] = useState('')
+  const [agrupar, setAgrupar] = useState('responsable')   // responsable | estado | ninguno
+  const hoy = aDia(new Date())
+  const PX = 18
+  const yo = normalizarNombreResponsable(personaActual)
+
+  const subs = (proy.subtareas||[]).map((s,i)=>({...s, __n:i+1, __r:rangoActividad(s,proy)}))
+  const visibles = subs
+    .filter(s=>!filtroResp || normalizarNombreResponsable(s.responsable)===normalizarNombreResponsable(filtroResp))
+    .filter(s=>!filtroEstado || (s.estado||'Pendiente')===filtroEstado)
+  const total = subs.length
+  const hechas = subs.filter(s=>s.estado==='Finalizada'||s.estado==='Listo').length
+  const avance = total ? Math.round(subs.reduce((a,s)=>a+estadoGantt(s.estado).avance,0)/total) : 0
+  const vencidas = subs.filter(s=>s.__r && s.__r.fin<hoy && !(s.estado==='Finalizada'||s.estado==='Listo')).length
+  const entrega = parseFechaFlexible(proy.fechaEntrega)
+  const diasEntrega = entrega ? Math.round((aDia(entrega)-hoy)/DIA_MS) : null
+  const personas = [...new Set(subs.map(s=>s.responsable).filter(Boolean))]
+
+  // Escala de tiempo
+  const rangos = subs.map(s=>s.__r).filter(Boolean)
+  let desde = rangos.length ? new Date(Math.min(...rangos.map(r=>r.ini), hoy.getTime())) : new Date(hoy)
+  let hasta = rangos.length ? new Date(Math.max(...rangos.map(r=>r.fin), entrega?aDia(entrega).getTime():0, hoy.getTime())) : new Date(hoy.getTime()+28*DIA_MS)
+  desde = new Date(desde.getTime() - ((desde.getDay()+6)%7)*DIA_MS)
+  hasta = new Date(hasta.getTime() + (7 - ((hasta.getDay()+6)%7))*DIA_MS + 7*DIA_MS)
+  const dias = Math.round((hasta-desde)/DIA_MS)
+  const W = dias*PX
+  const xDe = d => Math.round((aDia(d)-desde)/DIA_MS)*PX
+  const semanas = Array.from({length:Math.ceil(dias/7)},(_,i)=>new Date(desde.getTime()+i*7*DIA_MS))
+  const xHoy = xDe(hoy)+PX/2
+  const fmt = d => d.toLocaleDateString('es-CO',{day:'numeric',month:'short'})
+
+  const grupos = agrupar==='ninguno' ? [['Todas las actividades', visibles, '#10234f']]
+    : agrupar==='estado' ? Object.keys(ESTADO_GANTT).map(e=>[estadoGantt(e).label, visibles.filter(s=>(s.estado||'Pendiente')===e), estadoGantt(e).c]).filter(g=>g[1].length)
+    : [...new Set(visibles.map(s=>s.responsable||'Sin responsable'))].map(r=>[r, visibles.filter(s=>(s.responsable||'Sin responsable')===r), colorPersona(r).c])
+  grupos.forEach(g=>g[1].sort((a,b)=>(a.__r?.ini||9e15)-(b.__r?.ini||9e15)))
+
+  const IZQ = 520
+  const ALTO = 58
+  const kpi = (titulo, valor, sub, color, emoji) => (
+    <div style={{...S.card,padding:'14px 16px',borderTop:'4px solid '+color,display:'flex',gap:12,alignItems:'center'}}>
+      <div style={{width:42,height:42,borderRadius:12,background:`color-mix(in srgb, ${color} 14%, white)`,display:'grid',placeItems:'center',fontSize:20}}>{emoji}</div>
+      <div>
+        <div style={{fontSize:10.5,fontWeight:800,color:'var(--text3)',textTransform:'uppercase',letterSpacing:'.04em'}}>{titulo}</div>
+        <div style={{fontSize:26,fontWeight:900,color:'#10234f',lineHeight:1.1}}>{valor}</div>
+        {sub&&<div style={{fontSize:11,color:'var(--text3)'}}>{sub}</div>}
+      </div>
+    </div>
+  )
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',gap:14}}>
+      {/* KPIs */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:10}}>
+        {kpi('Actividades del plan', total, `${personas.length} ${personas.length===1?'persona':'personas'}`, '#2457d6', '📋')}
+        {kpi('Finalizadas', `${hechas}/${total}`, vencidas?`${vencidas} vencidas`:'Ninguna vencida', '#16a25a', '✅')}
+        <div style={{...S.card,padding:'14px 16px',borderTop:'4px solid #f37021',display:'flex',gap:14,alignItems:'center'}}>
+          <div style={{width:54,height:54,borderRadius:'50%',background:`conic-gradient(#f37021 ${avance*3.6}deg, #fde7d9 0deg)`,display:'grid',placeItems:'center'}}>
+            <div style={{width:40,height:40,borderRadius:'50%',background:'#fff',display:'grid',placeItems:'center',fontSize:12,fontWeight:900,color:'#10234f'}}>{avance}%</div>
+          </div>
+          <div>
+            <div style={{fontSize:10.5,fontWeight:800,color:'var(--text3)',textTransform:'uppercase',letterSpacing:'.04em'}}>Avance promedio</div>
+            <div style={{fontSize:11,color:'var(--text3)',marginTop:2}}>Por hacer 0% · En proceso 50%<br/>En revisión 80% · Finalizada 100%</div>
+          </div>
+        </div>
+        {kpi('Entrega del proyecto', diasEntrega===null?'—':diasEntrega<0?`${-diasEntrega} d`:diasEntrega===0?'Hoy':`${diasEntrega} d`, entrega?(diasEntrega<0?`Vencida · ${fmt(entrega)}`:`Faltan · ${fmt(entrega)}`):'Sin fecha de entrega', diasEntrega!==null&&diasEntrega<0?'#dc2626':'#10234f', '🏁')}
+      </div>
+
+      {/* Filtros */}
+      <div style={{...S.card,padding:'12px 14px',display:'flex',gap:12,alignItems:'flex-end',flexWrap:'wrap'}}>
+        <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:11.5,fontWeight:700,color:'var(--text2)'}}>Responsable
+          <select value={filtroResp} onChange={e=>setFiltroResp(e.target.value)} style={{width:180}}><option value="">Todos</option>{personas.map(p=><option key={p}>{p}</option>)}</select>
+        </label>
+        <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:11.5,fontWeight:700,color:'var(--text2)'}}>Estado
+          <select value={filtroEstado} onChange={e=>setFiltroEstado(e.target.value)} style={{width:160}}><option value="">Todos</option>{['Pendiente','En proceso','En revisión','Finalizada'].map(e=><option key={e} value={e}>{estadoGantt(e).label}</option>)}</select>
+        </label>
+        <label style={{display:'flex',flexDirection:'column',gap:4,fontSize:11.5,fontWeight:700,color:'var(--text2)'}}>Agrupar por
+          <select value={agrupar} onChange={e=>setAgrupar(e.target.value)} style={{width:160}}><option value="responsable">Responsable</option><option value="estado">Estado</option><option value="ninguno">Sin agrupar</option></select>
+        </label>
+        <button onClick={onNueva} style={{...S.btn('#f37021','#fff'),marginLeft:'auto',padding:'10px 18px',fontSize:13.5,fontWeight:800}}>＋ Actividad</button>
+      </div>
+
+      <div style={{display:'flex',gap:14,flexWrap:'wrap',fontSize:11.5,color:'var(--text2)'}}>
+        {['Pendiente','En proceso','En revisión','Finalizada'].map(e=><span key={e} style={{display:'flex',alignItems:'center',gap:5}}><span style={{width:12,height:12,borderRadius:4,background:estadoGantt(e).c}}/>{estadoGantt(e).label}</span>)}
+        <span style={{display:'flex',alignItems:'center',gap:5}}><span style={{width:12,height:12,borderRadius:4,border:'2px solid #dc2626'}}/>Vencida</span>
+        <span style={{display:'flex',alignItems:'center',gap:5}}><span style={{width:2,height:12,background:'#f37021'}}/>Hoy</span>
+      </div>
+
+      {/* Tabla + cronograma */}
+      <div style={{...S.card,padding:0,overflow:'auto',maxHeight:'calc(100vh - 200px)'}}>
+        <div style={{minWidth:IZQ+W}}>
+          {/* Encabezado */}
+          <div style={{display:'flex',position:'sticky',top:0,zIndex:5,background:'#eef3fb',borderBottom:'1px solid var(--border2)'}}>
+            <div style={{position:'sticky',left:0,zIndex:6,background:'#eef3fb',width:IZQ,flexShrink:0,display:'grid',gridTemplateColumns:'1fr 110px 90px 120px',alignItems:'center',padding:'0 12px',height:46,fontSize:10.5,fontWeight:800,color:'#10234f',textTransform:'uppercase',letterSpacing:'.03em',borderRight:'1px solid var(--border2)'}}>
+              <span>Actividad</span><span>Responsable</span><span>Inicio / Fin</span><span>Estado / avance</span>
+            </div>
+            <div style={{position:'relative',width:W,height:46}}>
+              {semanas.map(w=><div key={w.getTime()} style={{position:'absolute',left:xDe(w),width:7*PX,top:0,bottom:0,borderLeft:'1px solid #d7e0ee',display:'flex',flexDirection:'column',justifyContent:'center',paddingLeft:6}}>
+                <span style={{fontSize:10.5,fontWeight:800,color:'#10234f',textTransform:'uppercase'}}>{fmt(w)}</span>
+                <span style={{fontSize:9.5,color:'var(--text3)'}}>Semana</span>
+              </div>)}
+              <div style={{position:'absolute',zIndex:2,left:xHoy-14,bottom:2,fontSize:9,fontWeight:900,color:'#fff',background:'#f37021',borderRadius:999,padding:'1px 6px'}}>HOY</div>
+            </div>
+          </div>
+
+          {!visibles.length&&<div style={{padding:40,textAlign:'center',color:'var(--text3)',position:'sticky',left:0,width:'min(100%, 900px)'}}>Sin actividades. Usa <strong>＋ Actividad</strong>.</div>}
+
+          {grupos.map(([nombre,lista,color])=>(
+            <div key={nombre}>
+              <div style={{display:'flex',background:`color-mix(in srgb, ${color} 10%, white)`,borderTop:'1px solid var(--border2)'}}>
+                <div style={{position:'sticky',left:0,zIndex:3,width:IZQ,flexShrink:0,background:`color-mix(in srgb, ${color} 10%, white)`,padding:'9px 12px',display:'flex',alignItems:'center',gap:8,borderRight:'1px solid var(--border2)'}}>
+                  {agrupar==='responsable'&&<span style={{width:22,height:22,borderRadius:'50%',background:color,color:'#fff',fontSize:11,fontWeight:800,display:'grid',placeItems:'center'}}>{nombre.charAt(0)}</span>}
+                  {agrupar==='estado'&&<span style={{width:10,height:10,borderRadius:3,background:color}}/>}
+                  <span style={{fontSize:13,fontWeight:800,color:'#10234f'}}>{nombre}</span>
+                  <span style={{fontSize:12,color:'var(--text3)'}}>· {lista.length} {lista.length===1?'actividad':'actividades'}</span>
+                </div>
+                <div style={{width:W,position:'relative'}}><div style={{position:'absolute',top:0,bottom:0,left:xHoy,width:2,background:'#f37021',opacity:.5}}/></div>
+              </div>
+              {lista.map(s=>{
+                const e = estadoGantt(s.estado)
+                const ok = s.estado==='Finalizada'||s.estado==='Listo'
+                const venc = s.__r && s.__r.fin<hoy && !ok
+                const pc = colorPersona(s.responsable)
+                const mia = normalizarNombreResponsable(s.responsable)===yo
+                const x = s.__r ? xDe(s.__r.ini) : 0
+                const w = s.__r ? Math.max(PX, (Math.round((s.__r.fin-s.__r.ini)/DIA_MS)+1)*PX) : 0
+                const cod = 'T'+String(s.__n).padStart(2,'0')
+                return (
+                  <div key={s.id} style={{display:'flex',borderTop:'1px solid var(--border)',background:'#fff'}}>
+                    <div style={{position:'sticky',left:0,zIndex:2,width:IZQ,flexShrink:0,background:mia?'#fffaf5':'#fff',display:'grid',gridTemplateColumns:'1fr 110px 90px 120px',alignItems:'center',padding:'0 12px',minHeight:ALTO,borderRight:'1px solid var(--border2)',gap:6}}>
+                      <div style={{minWidth:0,cursor:'pointer'}} onClick={()=>onEditar(s)} title="Editar">
+                        <div style={{fontSize:12.5,fontWeight:800,color:'#10234f',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',textDecoration:ok?'line-through':'none'}}><span style={{color:'var(--text3)',fontWeight:700}}>{cod} · </span>{s.nombre}</div>
+                        {s.descripcion&&<div style={{fontSize:11,color:'var(--text3)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{s.descripcion}</div>}
+                      </div>
+                      <span style={{display:'flex',alignItems:'center',gap:5,fontSize:11.5,fontWeight:700,color:pc.c}}><span style={{width:8,height:8,borderRadius:'50%',background:pc.c}}/>{s.responsable||'—'}</span>
+                      <span style={{fontSize:11,color:venc?'#dc2626':'#2457d6',lineHeight:1.35,fontWeight:600}}>{s.__r?<>{fmt(s.__r.ini)}<br/>{fmt(s.__r.fin)}</>:'Sin fechas'}</span>
+                      <div>
+                        <select value={s.estado||'Pendiente'} onChange={ev=>onEstado(s,ev.target.value)} style={{fontSize:11,fontWeight:700,padding:'3px 6px',borderRadius:999,border:'none',background:e.bg,color:e.c,width:'auto',cursor:'pointer'}}>
+                          {['Pendiente','En proceso','En revisión','Finalizada'].map(x=><option key={x} value={x}>{estadoGantt(x).label}</option>)}
+                        </select>
+                        <div style={{display:'flex',alignItems:'center',gap:5,marginTop:5}}>
+                          <div style={{flex:1,height:5,background:'#e2e8f0',borderRadius:9}}><div style={{width:e.avance+'%',height:'100%',background:e.c,borderRadius:9}}/></div>
+                          <span style={{fontSize:10,fontWeight:700,color:'var(--text3)'}}>{e.avance}%</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{position:'relative',width:W,minHeight:ALTO,background:`repeating-linear-gradient(90deg, transparent 0 ${7*PX-1}px, #eef2f7 ${7*PX-1}px ${7*PX}px)`,backgroundPosition:`${xDe(semanas[0])}px 0`}}>
+                      <div style={{position:'absolute',top:0,bottom:0,left:xHoy,width:2,background:'#f37021',zIndex:1}}/>
+                      {s.__r&&(
+                        <div onClick={()=>onEditar(s)} title={`${s.nombre}\n${s.responsable||''} · ${e.label}\n${fmt(s.__r.ini)} → ${fmt(s.__r.fin)}`}
+                          style={{position:'absolute',zIndex:2,left:x,width:w,top:ALTO/2-13,height:26,borderRadius:8,cursor:'pointer',overflow:'hidden',
+                            background:ok?e.c:`linear-gradient(90deg, ${e.c} ${e.avance}%, color-mix(in srgb, ${e.c} 55%, white) ${e.avance}%)`,
+                            boxShadow:`0 2px 6px color-mix(in srgb, ${e.c} 35%, transparent)`,border:venc?'2px solid #dc2626':'none',
+                            display:'flex',alignItems:'center',gap:5,padding:'0 8px',color:'#fff',fontSize:10.5,fontWeight:800,whiteSpace:'nowrap'}}>
+                          <span>{ok?'✓ ':''}{cod}</span>{w>110&&<span style={{fontWeight:600,opacity:.95,overflow:'hidden',textOverflow:'ellipsis'}}>· {s.responsable}</span>}
+                        </div>
+                      )}
+                      {entrega&&<div title="Entrega del proyecto" style={{position:'absolute',left:xDe(entrega)+PX/2-6,top:4,fontSize:12}}>🏁</div>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{fontSize:11,color:'var(--text3)'}}>Cada barra va de la fecha de inicio a la de entrega de la actividad. La parte oscura de la barra es el avance. Haz clic en una barra o en el nombre para editar fechas, responsable o descripción.</div>
+    </div>
+  )
+}
+
 function TareasYProyectos({ data, setData, usuario }) {
-  const [seccion, setSeccion] = useState('proyectos') // proyectos | tareas
+  const [seccion, setSeccion] = useState('proyectos') // proyectos | cronograma | tareas
+  const [vistaDetalle, setVistaDetalle] = useState('gantt') // gantt | tarjetas
 
   const personaActual = nombrePersonaPorUsuario(usuario)
   const esLiderProyecto = usuario?.rol==='lider'
@@ -4709,6 +5789,7 @@ function TareasYProyectos({ data, setData, usuario }) {
       descripcion: subtarea.descripcion || '',
       responsable: subtarea.responsable,
       fechaEntrega: subtarea.fechaEntrega || '',
+      fechaInicio: subtarea.fechaInicio || '',
       estado: subtarea.estado || 'Pendiente',
       areas: (subtarea.areas || []).join(', '),
       creadoPor: subtarea.creadoPor,
@@ -4825,7 +5906,7 @@ function TareasYProyectos({ data, setData, usuario }) {
     const fila = {
       id:actualizada.id,proyecto:proyecto.nombre,nombre:actualizada.nombre,
       descripcion:actualizada.descripcion||'',responsable:actualizada.responsable||'',
-      fechaEntrega:actualizada.fechaEntrega||'',estado:actualizada.estado||'Pendiente',
+      fechaEntrega:actualizada.fechaEntrega||'',fechaInicio:actualizada.fechaInicio||'',estado:actualizada.estado||'Pendiente',
       areas:Array.isArray(actualizada.areas)?actualizada.areas.join(', '):(actualizada.areas||''),
       creadoPor:actualizada.creadoPor||'',fechaCreacion:actualizada.fechaCreacion||'',
       fechaFinalizacion:actualizada.fechaFinalizacion||'',tiempoValor:actualizada.tiempoValor||'',
@@ -4944,6 +6025,7 @@ function TareasYProyectos({ data, setData, usuario }) {
           descripcion: subtareaActualizada.descripcion || '',
           responsable: subtareaActualizada.responsable || '',
           fechaEntrega: subtareaActualizada.fechaEntrega || '',
+          fechaInicio: subtareaActualizada.fechaInicio || '',
           estado: subtareaActualizada.estado || 'Pendiente',
           areas: Array.isArray(subtareaActualizada.areas) ? subtareaActualizada.areas.join(', ') : (subtareaActualizada.areas||''),
           creadoPor: subtareaActualizada.creadoPor || '',
@@ -5084,7 +6166,7 @@ function TareasYProyectos({ data, setData, usuario }) {
         </div>
         <div style={{...S.card,padding:'18px 20px',display:'flex',flexDirection:'column',gap:12}}>
           <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}>
-            <select value={proy.estado} onChange={e=>cambiarEstadoProy(proy.id,e.target.value)} style={{fontSize:12,padding:'4px 10px',borderRadius:7,border:'1px solid '+est.color,color:est.color,background:est.bg,fontWeight:600,cursor:'pointer'}}>
+            <select value={proy.estado} onChange={e=>cambiarEstadoProy(proy.id,e.target.value)} style={{fontSize:12,padding:'4px 10px',borderRadius:7,border:'1px solid '+est.color,color:est.color,background:est.bg,fontWeight:600,cursor:'pointer',width:'auto'}}>
               {Object.keys(ESTADO_PROY).map(e=><option key={e}>{e}</option>)}
             </select>
             {proy.responsable&&<span style={{fontSize:12,background:'var(--bg3)',padding:'3px 10px',borderRadius:6,color:'var(--text2)'}}>👤 {proy.responsable}</span>}
@@ -5110,13 +6192,22 @@ function TareasYProyectos({ data, setData, usuario }) {
             </div>
           )}
         </div>
-        {subtareas.length===0&&(
+        <div style={{display:'flex',background:'var(--bg3)',borderRadius:10,padding:3,alignSelf:'flex-start'}}>
+          {[['gantt','📊 Gantt del proyecto'],['tarjetas','🗂️ Tarjetas y comentarios']].map(([id,l])=>(
+            <button key={id} onClick={()=>setVistaDetalle(id)} style={{border:'none',cursor:'pointer',fontFamily:'var(--font)',fontSize:13,fontWeight:vistaDetalle===id?800:500,padding:'8px 16px',borderRadius:8,background:vistaDetalle===id?'#fff':'transparent',color:vistaDetalle===id?'var(--accent2)':'var(--text2)',boxShadow:vistaDetalle===id?'0 1px 4px rgba(30,16,64,.12)':'none'}}>{l}</button>
+          ))}
+        </div>
+        {vistaDetalle==='gantt'&&<GanttProyecto proy={proy} personaActual={personaActual}
+          onEditar={s=>setEditSubtarea({pid:proy.id,subtarea:proy.subtareas.find(x=>String(x.id)===String(s.id))||s})}
+          onEstado={(s,e)=>cambiarEstadoSub(proy.id,s.id,e)}
+          onNueva={()=>{setProyPadre(proy);setModalSubtarea(true)}}/>}
+        {vistaDetalle==='tarjetas'&&subtareas.length===0&&(
           <div style={{...S.card,padding:36,textAlign:'center',color:'var(--text3)'}}>
             <div style={{fontSize:28,marginBottom:8}}>📋</div>
             <div>Sin subtareas aún — usa <strong>+ Subtarea</strong></div>
           </div>
         )}
-        {subtareas.length>0&&<SeccionesPorEstado items={subtareas} render={s=>(
+        {vistaDetalle==='tarjetas'&&subtareas.length>0&&<SeccionesPorEstado items={subtareas} render={s=>(
           <TarjetaTarea key={s.id} t={s} autor={personaActual}
             origen={`👤 ${normalizarNombreResponsable(s.responsable)===normalizarNombreResponsable(personaActual)?'Yo':(s.responsable||'Sin responsable')}`}
             onEstado={e=>cambiarEstadoSub(proy.id,s.id,e)}
@@ -5175,7 +6266,7 @@ function TareasYProyectos({ data, setData, usuario }) {
 
       {/* Tabs de sección */}
       <div style={{display:'flex',gap:6,borderBottom:'2px solid var(--border)',paddingBottom:0}}>
-        {[['proyectos','🗂️ Proyectos'],['tareas','✅ Mis Tareas']].map(([id,label])=>(
+        {[['proyectos','🗂️ Proyectos'],['scrum','🏃 Scrum'],['cronograma','📅 Cronograma del equipo'],['tareas','✅ Mis Tareas']].map(([id,label])=>(
           <button key={id} onClick={()=>setSeccion(id)} style={{padding:'8px 18px',fontSize:13,fontWeight:seccion===id?700:400,border:'none',background:'none',cursor:'pointer',color:seccion===id?'var(--accent2)':'var(--text2)',borderBottom:seccion===id?'2px solid var(--accent2)':'2px solid transparent',marginBottom:-2,fontFamily:'var(--font)'}}>
             {label}
           </button>
@@ -5184,6 +6275,14 @@ function TareasYProyectos({ data, setData, usuario }) {
 
       {/* TAREAS PERSONALES */}
       {seccion==='tareas'&&<MisTareas data={data} setData={setData} usuario={usuario}/>}
+
+      {/* SCRUM: sprints y tablero (todo el equipo) */}
+      {seccion==='scrum'&&<ScrumProyectos proyectos={todosLosProyectos} editables={new Set(proyectos.map(p=>p.id))} personaActual={personaActual} esLider={esLiderProyecto}
+        onEstado={cambiarEstadoSub}
+        onCambiar={(pid,sid,cambios)=>{ const sub=proyectos.find(p=>p.id===pid)?.subtareas?.find(x=>String(x.id)===String(sid)); if(sub) aplicarEstadoSub(pid,sid,sub.estado||'Pendiente',null,cambios) }}/>}
+
+      {/* CRONOGRAMA (todos ven todos los proyectos del equipo) */}
+      {seccion==='cronograma'&&<CronogramaProyectos proyectos={todosLosProyectos} personaActual={personaActual}/>}
 
       {/* PROYECTOS */}
       {seccion==='proyectos'&&<>
@@ -7362,7 +8461,9 @@ export default function App() {
     {id:'asignarTareas',label:'Tareas asignadas',icon:ListTodo},
     {id:'tareasProyectos',label:'Proyectos y subtareas',icon:BookOpen},
     {id:'notificaciones',label:'Notificaciones',icon:Bell},
-    {id:'controlPresupuestal',label:'Gastos de presupuesto',icon:DollarSign}
+    {id:'controlPresupuestal',label:'Gastos de presupuesto',icon:DollarSign},
+    {id:'resumenMes',label:'Resumen del mes (PDF)',icon:FileText},
+    {id:'parrillas',label:'Parrillas de contenido',icon:Megaphone},
   ]
   const TABS_PRES = [
     {id:'miSemana',label:'Mi semana',icon:CalendarDays},
@@ -7371,12 +8472,14 @@ export default function App() {
     {id:'tareasasignadas',label:'Tareas Asignadas',icon:ListTodo},
     {id:'asignarTareas',label:'Asignar tarea',icon:Send},
     {id:'tareasProyectos',label:'Proyectos y Subtareas',icon:BookOpen},
+    {id:'parrillas',label:'Parrillas de contenido',icon:Megaphone},
   ]
   const TABS_COLAB = [
     {id:'miSemana',label:'Mi semana',icon:CalendarDays},
     {id:'tareasasignadas',label:'Tareas Asignadas',icon:ListTodo},
     {id:'asignarTareas',label:'Asignar tarea',icon:Send},
     {id:'tareasProyectos',label:'Proyectos y Subtareas',icon:BookOpen},
+    {id:'parrillas',label:'Parrillas de contenido',icon:Megaphone},
   ]
   const TABS_MERCADEO_GENERAL = [
     {id:'dashboard',label:'Dashboard financiero',icon:LayoutDashboard},
@@ -7385,6 +8488,8 @@ export default function App() {
     {id:'presupuesto',label:'Presupuesto',icon:DollarSign},
     {id:'detalleGastos',label:'Detalle de gastos',icon:ListTodo},
     {id:'controlPresupuestal',label:'Gastos de presupuesto',icon:DollarSign},
+    {id:'resumenMes',label:'Resumen del mes (PDF)',icon:FileText},
+    {id:'parrillas',label:'Parrillas de contenido',icon:Megaphone},
   ]
   const responsableActualMenu = nombrePersonaPorUsuario(usuario)
   const tareasAsignadasUsuario = (data.tareasAsignadas||[]).filter(
@@ -7407,6 +8512,8 @@ export default function App() {
     {id:'pendientes', label:'Pendientes',  icon:ListTodo},
     {id:'apoyocierre', label:'Apoyo Cierre', icon:DollarSign},
     {id:'controlPresupuestal',label:'Gastos de presupuesto',icon:DollarSign},
+    {id:'resumenMes',label:'Resumen del mes (PDF)',icon:FileText},
+    {id:'parrillas',label:'Parrillas de contenido',icon:Megaphone},
   ]
   const tabs = esLider?TABS_LIDER:esPresupuesto?TABS_PRES:esColaborador?TABS_COLAB:esMercadeoGeneral?TABS_MERCADEO_GENERAL:TABS_NORMAL
 
@@ -7515,6 +8622,8 @@ export default function App() {
         {/* CONTENIDO */}
         <main className="app-main" style={{flex:1,padding:'24px 28px',overflowY:'auto',minWidth:0}}>
         <div key={tab+usuario.id}>
+          {tab==='parrillas' && <ParrillasContenido usuario={usuario}/>}
+          {tab==='resumenMes' && <ResumenMensual usuario={usuario}/>}
           {!esColaborador && tab==='controlPresupuestal' && <ControlPresupuestalMensual usuario={usuario}/>}
           {esLider && tab==='dashboardEquipo' && <DashboardLider initialTab="equipo" hideTabs/>}
           {esLider && tab==='dashboardFinanciero' && <DashboardLider initialTab="dashboard" hideTabs/>}
